@@ -48,6 +48,12 @@ const LOAD_ERROR_TOAST_ID = "orders-load-error";
 const LOAD_TOAST_AFTER_FAILURES = 2;
 let loadRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let loadFailures = 0;
+// Aynı anda tek yükleme: sekme uyanınca focus + Pusher yeniden bağlanma +
+// polling birlikte tetikleniyor; paralel istekler aynı kopmada birlikte düşüp
+// sayacı tek seferde 2'ye çıkarıyor ve uyarı boşuna açılıyordu. Yükleme
+// sürerken gelen çağrılar bir "tekrar" işaretine dönüşür (veri yine tazelenir).
+let loadInflight: Promise<void> | null = null;
+let loadRerunQueued = false;
 
 function clearLoadRetry() {
   if (loadRetryTimer) clearTimeout(loadRetryTimer);
@@ -450,12 +456,33 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
   // ── DB'den siparişleri yükle ───────────────────────────────────────────
   loadOrders: async (opts) => {
     // Dönem değiştiyse kaydet; sessiz yenilemeler mevcut dönemi kullanır.
-    const period = opts?.period ?? get().ordersPeriod;
     if (opts?.period && opts.period !== get().ordersPeriod) {
       set({ ordersPeriod: opts.period });
     }
     // Sessiz (arka plan) yenilemede skeleton'a geçme — liste yerinde güncellenir.
     if (!opts?.silent) set({ isLoading: true });
+    if (loadInflight) {
+      loadRerunQueued = true;
+      return loadInflight;
+    }
+    loadInflight = (async () => {
+      try {
+        do {
+          loadRerunQueued = false;
+          // Hata olursa döngüden çık; tekrar denemeyi zamanlayıcı yapar.
+          if (!(await loadOnce())) break;
+        } while (loadRerunQueued);
+      } finally {
+        loadInflight = null;
+        loadRerunQueued = false;
+        set({ isLoading: false });
+      }
+    })();
+    return loadInflight;
+
+    async function loadOnce(): Promise<boolean> {
+    // Dönem, bekleyen bir "tekrar" sırasında değişmiş olabilir — güncelini oku.
+    const period = get().ordersPeriod;
     try {
       const fresh = await getOrders(period);
       set((state) => {
@@ -485,6 +512,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
       if (loadFailures > 0) toast.dismiss(LOAD_ERROR_TOAST_ID);
       loadFailures = 0;
       clearLoadRetry();
+      return true;
     } catch (err) {
       // Hata yukarı fırlatılmaz: çağıranlar (focus, polling, işlem sonrası
       // yenileme) yakalamıyor; mevcut liste ekranda kalır.
@@ -507,8 +535,8 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
         loadRetryTimer = null;
         void get().loadOrders({ silent: true });
       }, delay);
-    } finally {
-      if (!opts?.silent) set({ isLoading: false });
+      return false;
+    }
     }
   },
 
