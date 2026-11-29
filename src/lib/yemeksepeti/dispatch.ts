@@ -187,6 +187,7 @@ export type AttemptReport = {
   responseState?: string;
   info?: string;
   ok?: boolean;
+  via?: string;
 };
 
 // Eklentinin raporu: denenen içerikler + sonuç.
@@ -196,6 +197,7 @@ export async function recordDispatchResult(input: {
   attempts?: AttemptReport[];
   headerNames?: string[];
   error?: string;
+  extVersion?: string;
 }): Promise<void> {
   const orderId = clip(input.orderId, 100);
   if (!orderId) return;
@@ -214,6 +216,7 @@ export async function recordDispatchResult(input: {
     method: "PUT",
     url: order.liveId ? `${BASE}/${order.liveId}/state` : undefined,
     headerNames,
+    extVersion: clip(input.extVersion, 20),
   };
 
   if (!attempts.length) {
@@ -234,6 +237,7 @@ export async function recordDispatchResult(input: {
       responseState: clip(a.responseState, 60),
       responseInfo: clip(a.info, 500),
       note: clip(a.variant, 60),
+      via: clip(a.via, 20),
     });
   }
 
@@ -313,6 +317,8 @@ export type DispatchLogRow = {
   note?: string;
   url?: string;
   method?: string;
+  via?: string;
+  extVersion?: string;
 };
 
 export async function listDispatchLogs(limit = 60): Promise<DispatchLogRow[]> {
@@ -333,5 +339,7 @@ export async function listDispatchLogs(limit = 60): Promise<DispatchLogRow[]> {
     note: r.note ?? undefined,
     url: r.url ?? undefined,
     method: r.method ?? undefined,
+    via: r.via ?? undefined,
+    extVersion: r.extVersion ?? undefined,
   }));
 }

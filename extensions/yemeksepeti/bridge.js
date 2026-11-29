@@ -49,9 +49,26 @@
       sendBg({ type: "ys-learned", entry: { ...d, __ys_learn__: undefined } });
       return;
     }
-    // Otomatik "yola çıktı" sonucu → sunucuya rapor.
+    // Otomatik "yola çıktı" sonucu → sunucuya rapor (eklenti sürümüyle).
     if (d.__ys_result__ === true) {
-      sendBg({ type: "ys-dispatch-result", result: d.result });
+      let extVersion;
+      try {
+        extVersion = chrome.runtime.getManifest().version;
+      } catch {
+        /* yoksay */
+      }
+      sendBg({ type: "ys-dispatch-result", result: { ...d.result, extVersion } });
+      return;
+    }
+    // Sayfadan gönderilemeyen "yola çıktı" → arka plandan gönder (v0.6).
+    if (d.__ys_bgfetch__ === true && window === window.top) {
+      sendBg({ type: "ys-bg-fetch", req: d.req }, (result) => {
+        const err = chrome.runtime.lastError;
+        window.postMessage(
+          { __ys_bgfetch_result__: true, reqId: d.reqId, result: err ? { error: err.message } : result },
+          "*",
+        );
+      });
       return;
     }
     if (d[TAG] !== true) return;

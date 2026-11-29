@@ -142,10 +142,12 @@ export function YemeksepetiDispatchLogs() {
                   )}
                   <span className="ml-auto tabular-nums text-muted-foreground">{timeLabel(r.at)}</span>
                 </p>
-                {(r.note || r.httpStatus != null || r.responseState) && (
+                {(r.note || r.httpStatus != null || r.responseState || r.via || r.extVersion) && (
                   <p className="text-muted-foreground">
                     {[
                       r.note,
+                      r.via ? (r.via === "background" ? "arka plandan" : "sayfadan") : null,
+                      r.extVersion ? `eklenti v${r.extVersion}` : null,
                       r.httpStatus != null ? `HTTP ${r.httpStatus}` : null,
                       r.responseState ? `durum: ${r.responseState}` : null,
                     ]

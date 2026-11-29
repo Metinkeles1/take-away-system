@@ -39,7 +39,9 @@ export async function GET(req: NextRequest) {
     if (name === "manifest.json") {
       // Bu siteye gönderme izni kurulumda verilsin (ayrı onay penceresi çıkmasın).
       const manifest = JSON.parse(data.toString("utf8"));
-      manifest.host_permissions = [`${origin}/*`];
+      // + Yemeksepeti sunucusu: otomatik "yola çıktı" arka plandan gönderilir.
+      const base: string[] = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
+      manifest.host_permissions = [...new Set([`${origin}/*`, ...base])];
       data = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
     }
     entries.push({ name: `${FOLDER}/${name}`, data });

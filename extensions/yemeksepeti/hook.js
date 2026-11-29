@@ -1,6 +1,7 @@
 // Sayfanın kendi bağlamında çalışır (MAIN world). Panelin sunucudan aldığı
 // JSON yanıtlarını ve canlı bağlantı (WebSocket) mesajlarını okur, kopyasını
-// bridge.js'e iletir. Hiçbir isteği değiştirmez, yeni istek atmaz.
+// bridge.js'e iletir. Hiçbir isteği değiştirmez; tek istisna otomatik
+// "yola çıktı" (aşağıda).
 (() => {
   if (window.__ysBridgeHooked) return;
   window.__ysBridgeHooked = true;
@@ -94,6 +95,26 @@
 
   // Sunucudan gelen iş: tahmini içerikleri sırayla dener, ilk 2xx'te durur.
   let credMode = "same-origin";
+  let via = ""; // tutan yol: "page" | "background" — sonraki denemelerde önce o
+
+  // Arka plandan gönderme: bridge.js → background.js → sonuç geri gelir.
+  function bgFetch(req) {
+    return new Promise((resolve) => {
+      const reqId = `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const onMsg = (ev) => {
+        if (ev.source !== window || ev.data?.__ys_bgfetch_result__ !== true || ev.data.reqId !== reqId) return;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(t);
+        resolve(ev.data.result || { error: "boş yanıt" });
+      };
+      const t = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        resolve({ error: "arka plan yanıt vermedi (eklenti yeniden yüklenmiş olabilir — sayfayı yenileyin)" });
+      }, 20_000);
+      window.addEventListener("message", onMsg);
+      window.postMessage({ __ys_bgfetch__: true, reqId, req }, "*");
+    });
+  }
   const JOB_URL = /^https:\/\/vendor-api-[a-z]+\.me\.restaurant-partners\.com\/api\/1\/deliveries\/oma_[\w-]+\/state$/;
   async function runJob(job) {
     const attempts = [];
@@ -106,28 +127,42 @@
       if (typeof v?.body !== "string" || v.body.length > 2000) continue;
       const a = { variant: String(v.name ?? ""), body: v.body };
       try {
-        // Panel giriş anahtarını başlıkta (authorization) gönderir, çerezle
-        // değil. Eskiden credentials:"include" vardı → Yemeksepeti sunucusu
-        // çerezli çapraz isteğe izin vermediği için tarayıcı isteği kesiyordu
-        // ("Failed to fetch"). Önce panelin yaptığı gibi çerezsiz; ağ hatası
-        // olursa bir kez çerezli dene, tutan yöntemi hatırla.
+        // 1) Panelin yaptığı gibi sayfadan (önce çerezsiz, ağ hatasında çerezli).
+        // 2) Yine "Failed to fetch" (tarayıcının çapraz istek engeli) olursa
+        //    eklentinin arka planından gönder — orada bu engel yok (v0.6).
+        //    Başlıklar arka plana tarayıcı içinde geçer, sunucumuza GİTMEZ.
+        const headers = { ...panelHeaders, "content-type": "application/json" };
         const send = (credentials) =>
-          origFetch(job.url, {
-            method: "PUT",
-            headers: { ...panelHeaders, "content-type": "application/json" },
-            body: v.body,
-            credentials,
-          });
+          origFetch(job.url, { method: "PUT", headers, body: v.body, credentials });
         let res;
-        try {
-          res = await send(credMode);
-        } catch (e1) {
-          const alt = credMode === "include" ? "same-origin" : "include";
-          res = await send(alt).catch(() => {
-            throw e1;
-          });
-          credMode = alt;
+        const errs = [];
+        if (via !== "background") {
+          try {
+            res = await send(credMode);
+            via = "page";
+          } catch (e1) {
+            errs.push(`sayfa: ${String(e1?.message || e1)}`);
+            const alt = credMode === "include" ? "same-origin" : "include";
+            try {
+              res = await send(alt);
+              credMode = alt;
+              via = "page";
+            } catch (e2) {
+              errs.push(`sayfa+çerez: ${String(e2?.message || e2)}`);
+            }
+          }
         }
+        if (!res) {
+          const bg = await bgFetch({ url: job.url, headers, body: v.body, panelOrigin: location.origin });
+          if (bg.error) throw new Error([...errs, `arka plan: ${bg.error}`].join(" | "));
+          via = "background";
+          res = {
+            status: bg.status,
+            ok: bg.status >= 200 && bg.status < 300,
+            text: async () => bg.text ?? "",
+          };
+        }
+        a.via = via;
         a.httpStatus = res.status;
         const text = await res.text().catch(() => "");
         let json = null;

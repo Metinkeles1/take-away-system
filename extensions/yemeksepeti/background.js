@@ -92,6 +92,64 @@ async function api(path, init) {
   return res.ok ? res.json().catch(() => ({})) : null;
 }
 
+// Otomatik "yola çıktı"yı arka plandan gönderir (v0.6). Sayfadan gönderince
+// tarayıcı çapraz istek kuralı yüzünden "Failed to fetch" ile kesiyordu;
+// eklentinin kendi isteğinde bu engel yok. Yemeksepeti sunucusu isteği panel
+// sayfasından gelmiş gibi görsün diye Origin/Referer panelin adresi yapılır.
+// Yalnız …/deliveries/oma_…/state adresine PUT kabul edilir.
+const JOB_URL = /^https:\/\/vendor-api-[a-z]+\.me\.restaurant-partners\.com\/api\/1\/deliveries\/oma_[\w-]+\/state$/;
+const PANEL_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*yemeksepeti\.com$/;
+const ORIGIN_RULE_ID = 7101;
+
+async function setOriginRule(panelOrigin) {
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [ORIGIN_RULE_ID],
+      addRules: [
+        {
+          id: ORIGIN_RULE_ID,
+          priority: 1,
+          action: {
+            type: "modifyHeaders",
+            requestHeaders: [
+              { header: "origin", operation: "set", value: panelOrigin },
+              { header: "referer", operation: "set", value: `${panelOrigin}/` },
+            ],
+          },
+          condition: {
+            urlFilter: "||restaurant-partners.com/api/1/deliveries/",
+            requestMethods: ["put"],
+            tabIds: [-1], // yalnız eklentinin kendi istekleri (sekmeler değil)
+          },
+        },
+      ],
+    });
+  } catch {
+    /* izin yoksa Origin değişmeden gider */
+  }
+}
+
+async function bgDispatch(req) {
+  const url = String(req?.url || "");
+  if (!JOB_URL.test(url)) return { error: "geçersiz adres" };
+  if (typeof req.body !== "string" || req.body.length > 2000) return { error: "geçersiz içerik" };
+  const panelOrigin = String(req.panelOrigin || "");
+  if (PANEL_ORIGIN.test(panelOrigin)) await setOriginRule(panelOrigin);
+  const headers = {};
+  for (const [k, v] of Object.entries(req.headers || {})) {
+    if (typeof v === "string" && /^[a-z0-9-]+$/i.test(k)) headers[k] = v;
+  }
+  const run = (credentials) => fetch(url, { method: "PUT", headers, body: req.body, credentials });
+  let res;
+  try {
+    res = await run("include");
+  } catch {
+    res = await run("omit");
+  }
+  const text = await res.text().catch(() => "");
+  return { status: res.status, text: text.slice(0, 200_000) };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "ys-captures" && Array.isArray(msg.captures)) {
     send(msg.captures);
@@ -102,6 +160,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((json) => sendResponse({ jobs: json?.jobs ?? [] }))
       .catch(() => sendResponse({ jobs: [] }));
     return true; // yanıt asenkron
+  }
+  if (msg?.type === "ys-bg-fetch" && msg.req) {
+    bgDispatch(msg.req)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ error: String(err?.message || err).slice(0, 300) }));
+    return true;
   }
   if (msg?.type === "ys-dispatch-result" && msg.result) {
     api("/api/yemeksepeti/dispatch", {
