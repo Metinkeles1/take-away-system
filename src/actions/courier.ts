@@ -23,6 +23,7 @@ import { getAddressBook, geoForCustomer } from "@/lib/customers/geoByPhone";
 import { saveAddressGeo } from "@/lib/customers/recordAddress";
 import { getStoredTrendyolCourierOrders } from "@/actions/trendyolCourier";
 import { getActiveYemeksepetiOrders } from "@/actions/yemeksepetiCourier";
+import { getActiveMigrosOrders } from "@/actions/migrosCourier";
 
 // Kurye sayfası için teslim edilmesi gereken siparişler.
 // Sadece aktif (teslim/iptal olmamış) siparişleri döner — public sayfa olduğu
@@ -257,6 +258,9 @@ export async function getCourierBoard(): Promise<{
   trendyolOrders: Order[];
   // Yemeksepeti siparişleri (eklentinin yazdığı YemeksepetiOrder'dan, sadece Mongo).
   yemeksepetiOrders: Order[];
+  // Migros Yemek siparişleri (webhook ile gelen MigrosOrder). Migros kuryesinin
+  // götürdükleri platformDelivery işaretli — kurye ekranı bunları gizler.
+  migrosOrders: Order[];
   multiCourierMode: boolean;
   shopLocation: ShopLocation | null;
   shopIban: ShopIban | null;
@@ -269,6 +273,7 @@ export async function getCourierBoard(): Promise<{
     orders,
     trendyolOrders,
     yemeksepetiOrders,
+    migrosOrders,
     multiCourierMode,
     shopLocation,
     shopIban,
@@ -278,6 +283,7 @@ export async function getCourierBoard(): Promise<{
     getCourierOrders(),
     getStoredTrendyolCourierOrders(),
     getActiveYemeksepetiOrders(),
+    getActiveMigrosOrders(),
     getMultiCourierMode(),
     getShopLocation(),
     getShopIban(),
@@ -288,6 +294,7 @@ export async function getCourierBoard(): Promise<{
     orders,
     trendyolOrders,
     yemeksepetiOrders,
+    migrosOrders,
     multiCourierMode,
     shopLocation,
     shopIban,

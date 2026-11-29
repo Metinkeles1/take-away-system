@@ -11,6 +11,7 @@ import type { Order } from "@/types";
 import { TrendyolAccountBadge } from "@/components/orders/TrendyolAccountBadge";
 import { assignCourier, canDeliver, deliverOrder, releaseCourier } from "./orderActions";
 import { isPlatformOrder, PLATFORM_NAME } from "@/lib/orders/platform";
+import { MigrosActions } from "./MigrosActions";
 
 const PAY_LABEL: Record<string, string> = {
   cash: "Nakit",
@@ -79,7 +80,7 @@ export function PanelOrderCard({
   const ty = isPlatformOrder(order);
   const no = ty ? (order.orderCode ?? String(order.orderNumber)).slice(-5) : order.orderNumber;
   const dot =
-    order.source === "trendyol" ? "bg-orange-500" : order.source === "yemeksepeti" ? "bg-red-500" : "bg-sky-500";
+    order.source === "trendyol" ? "bg-orange-500" : order.source === "yemeksepeti" ? "bg-red-500" : order.source === "migros" ? "bg-amber-500" : "bg-sky-500";
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) => {
     setBusy(true);
@@ -102,8 +103,12 @@ export function PanelOrderCard({
     void run(() => assignCourier(order, name), `#${no} → ${name}`);
   };
 
-  const deliverable = !!order.courier && canDeliver(order);
-  const waitsShipping = !!order.courier && !deliverable; // pazaryeri, yola çıkmamış
+  // Migros: onay bekleyende kurye atanmaz (önce Kabul); Migros kuryesi
+  // götürüyorsa kurye seçimi/teslim bizde değil.
+  const migrosPending = order.source === "migros" && order.status === "pending";
+  const migrosOwnsCourier = !!order.platformDelivery;
+  const deliverable = !!order.courier && !migrosOwnsCourier && canDeliver(order);
+  const waitsShipping = !!order.courier && !migrosOwnsCourier && !deliverable; // pazaryeri, yola çıkmamış
 
   return (
     <div
@@ -182,6 +187,13 @@ export function PanelOrderCard({
         )}
 
         <div className="ml-auto flex items-center gap-1">
+          {order.source === "migros" && <MigrosActions order={order} no={no} onChanged={onChanged} />}
+          {migrosOwnsCourier ? (
+            <span className="inline-flex h-10 items-center gap-1 rounded-md border bg-background px-3 text-sm font-medium lg:h-7 lg:px-2 lg:text-xs">
+              <Bike className="size-3.5" />
+              {order.courier}
+            </span>
+          ) : migrosPending ? null : (
           <Popover open={pickOpen} onOpenChange={setPickOpen}>
             <PopoverTrigger asChild>
               <button
@@ -230,6 +242,7 @@ export function PanelOrderCard({
               )}
             </PopoverContent>
           </Popover>
+          )}
 
           {waitsShipping && (
             <span className="hidden text-xs text-muted-foreground sm:inline" title="Kurye uygulamada “Yola çıktım” deyince teslim edilebilir">

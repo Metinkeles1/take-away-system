@@ -1,4 +1,4 @@
-// Pazaryeri (Trendyol / Yemeksepeti) siparişleri için ortak yardımcılar.
+// Pazaryeri (Trendyol / Yemeksepeti / Migros) siparişleri için ortak yardımcılar.
 // Kurye ekranı ve panel, kaynağa göre doğru sunucu işlemini buradan seçer —
 // her iki platformun işlemleri aynı imzaya sahip (ref = order.externalRef).
 
@@ -18,9 +18,17 @@ import {
   shipYemeksepetiOrder,
   deliverYemeksepetiOrder,
 } from "@/actions/yemeksepetiCourier";
+import {
+  claimMigrosOrder,
+  unclaimMigrosOrder,
+  takeOverMigrosOrder,
+  claimManyMigrosOrders,
+  shipMigrosOrder,
+  deliverMigrosOrder,
+} from "@/actions/migrosCourier";
 import type { Order } from "@/types";
 
-export type PlatformSource = "trendyol" | "yemeksepeti";
+export type PlatformSource = "trendyol" | "yemeksepeti" | "migros";
 
 type Result = { ok: boolean; error?: string; takenBy?: string };
 
@@ -50,17 +58,26 @@ const OPS: Record<PlatformSource, PlatformOps> = {
     ship: shipYemeksepetiOrder,
     deliver: deliverYemeksepetiOrder,
   },
+  migros: {
+    claim: claimMigrosOrder,
+    unclaim: unclaimMigrosOrder,
+    takeOver: takeOverMigrosOrder,
+    claimMany: claimManyMigrosOrders,
+    ship: shipMigrosOrder,
+    deliver: deliverMigrosOrder,
+  },
 };
 
 export const PLATFORM_NAME: Record<PlatformSource, string> = {
   trendyol: "Trendyol",
   yemeksepeti: "Yemeksepeti",
+  migros: "Migros",
 };
 
 // Pazaryeri siparişi mi? (ödeme platformda belirlenir, pin/açık hesap yok,
 // "Yola çıktım" adımı var.)
 export function isPlatformOrder(o: Pick<Order, "source">): o is Order & { source: PlatformSource } {
-  return o.source === "trendyol" || o.source === "yemeksepeti";
+  return o.source === "trendyol" || o.source === "yemeksepeti" || o.source === "migros";
 }
 
 export function platformOps(o: Order): PlatformOps | null {
@@ -73,7 +90,7 @@ export function splitByPlatform(orders: Order[]): {
   platform: { ops: PlatformOps; refs: string[] }[];
 } {
   const own: string[] = [];
-  const refs: Record<PlatformSource, string[]> = { trendyol: [], yemeksepeti: [] };
+  const refs: Record<PlatformSource, string[]> = { trendyol: [], yemeksepeti: [], migros: [] };
   for (const o of orders) {
     if (isPlatformOrder(o)) {
       if (o.externalRef) refs[o.source].push(o.externalRef);

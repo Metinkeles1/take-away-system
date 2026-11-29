@@ -23,6 +23,7 @@ export interface PanelBoard {
   orders: Order[];
   trendyolOrders: Order[];
   yemeksepetiOrders?: Order[];
+  migrosOrders?: Order[];
   multiCourierMode: boolean;
 }
 

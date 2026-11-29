@@ -153,7 +153,7 @@ const OrderSchema = new Schema(
     total: { type: Number, required: true },
     source: {
       type: String,
-      enum: ["manual", "trendyol", "getir", "yemeksepeti"],
+      enum: ["manual", "trendyol", "getir", "yemeksepeti", "migros"],
       default: "manual",
     },
     externalRef: { type: String, index: true, sparse: true },

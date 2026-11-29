@@ -302,7 +302,7 @@ function buildWhatsAppUrl(
       : (payLabelFor(o) ?? "Ödeme");
   // Trendyol siparişi ise grupta net ayrılsın diye başına etiket koy.
   const tag =
-    o.source === "trendyol" ? "🛍️ Trendyol · " : o.source === "yemeksepeti" ? "🍽️ Yemeksepeti · " : "";
+    o.source === "trendyol" ? "🛍️ Trendyol · " : o.source === "yemeksepeti" ? "🍽️ Yemeksepeti · " : o.source === "migros" ? "🛵 Migros · " : "";
   let text = `${tag}${fullAddress(o)} — ${payLabel} — Teslim edildi`;
   if (settledDebt && settledDebt.count > 0) {
     text += ` + ${settledDebt.count} eski hesap tahsil edildi (${formatCurrency(settledDebt.total)})`;
@@ -599,6 +599,7 @@ export default function KuryePage() {
         orders: data,
         trendyolOrders: ty,
         yemeksepetiOrders: ys,
+        migrosOrders: mg,
         multiCourierMode: mode,
         shopLocation: shop,
         shopIban: iban,
@@ -613,7 +614,8 @@ export default function KuryePage() {
         // ekranında görünür. Sync (buton) Pusher yaydığı için otomatik tazelenir.
         // Yemeksepeti siparişleri de aynı listeye: ikisi de pazaryeri siparişi,
         // işlemleri kaynağa göre platformOps seçer.
-        setTrendyolOrders([...ty, ...(ys ?? [])]);
+        // Migros: kendi kuryesinin götürdükleri (platformDelivery) burada görünmez.
+        setTrendyolOrders([...ty, ...(ys ?? []), ...(mg ?? []).filter((o) => !o.platformDelivery)]);
       }
       setMultiCourierMode(mode);
       setShopLocation(shop);
@@ -2324,7 +2326,9 @@ function PoolList({
                       "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
                       o.source === "yemeksepeti"
                         ? "bg-red-100 text-red-700"
-                        : "bg-orange-100 text-orange-700",
+                        : o.source === "migros"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-orange-100 text-orange-700",
                     )}
                   >
                     <Store className="h-3 w-3" />
@@ -2429,6 +2433,7 @@ function OrderCard({
   // belirlenmiştir (kurye değiştiremez), claim/açık hesap uygulanmaz.
   const isTrendyol = isPlatformOrder(o);
   const isYs = o.source === "yemeksepeti";
+  const isMg = o.source === "migros";
   // Online ödenen (kart/yemek kartı online) Trendyol siparişlerinde kurye tahsilat
   // YAPMAZ; kapıda ödemede (nakit/kart/yemek kartı) yapar. Kapıda yemek kartı da
   // "meal_card" olduğundan yönteme değil eşlemedeki prepaid işaretine bakılır.
@@ -2463,7 +2468,7 @@ function OrderCard({
           <span
             className={cn(
               "h-5 w-1 rounded-full",
-              isYs ? "bg-red-400" : isTrendyol ? "bg-orange-400" : "bg-lime-400",
+              isYs ? "bg-red-400" : isMg ? "bg-amber-300" : isTrendyol ? "bg-orange-400" : "bg-lime-400",
             )}
           />
           #{displayOrderNo(o)}
@@ -2475,7 +2480,7 @@ function OrderCard({
             title={PLATFORM_NAME[o.source as keyof typeof PLATFORM_NAME]}
             className={cn(
               "grid h-6 w-6 shrink-0 place-items-center rounded-lg",
-              isYs ? "bg-red-500/20 text-red-300" : "bg-orange-500/20 text-orange-300",
+              isYs ? "bg-red-500/20 text-red-300" : isMg ? "bg-amber-500/20 text-amber-200" : "bg-orange-500/20 text-orange-300",
             )}
           >
             <Store className="h-3.5 w-3.5" />
@@ -2569,10 +2574,12 @@ function OrderCard({
                     "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold ring-1",
                     isYs
                       ? "bg-red-50 text-red-700 ring-red-100"
-                      : "bg-orange-50 text-orange-700 ring-orange-100",
+                      : isMg
+                        ? "bg-amber-50 text-amber-800 ring-amber-100"
+                        : "bg-orange-50 text-orange-700 ring-orange-100",
                   )}
                 >
-                  <Store className="h-3 w-3" /> {isYs ? "Yemeksepeti" : "Trendyol"} konumu
+                  <Store className="h-3 w-3" /> {PLATFORM_NAME[o.source as keyof typeof PLATFORM_NAME] ?? "Trendyol"} konumu
                 </span>
               ) : hasPin ? (
                 <button

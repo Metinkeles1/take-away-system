@@ -62,12 +62,18 @@ const SOURCE_BADGE: Record<
     label: "Yemeksepeti",
     className: "bg-red-100 text-red-700 border-red-200",
   },
+  migros: {
+    label: "Migros",
+    className: "bg-amber-100 text-amber-800 border-amber-200",
+  },
 };
 
 // Trendyol arşiv siparişi (getTrendyolOrdersForList) — salt okunur.
 export const TRENDYOL_ARCHIVE_ID_PREFIX = "tyarch-";
 // Yemeksepeti siparişi (getYemeksepetiOrdersForList) — salt okunur, detay sayfası yok.
 export const YEMEKSEPETI_ARCHIVE_ID_PREFIX = "ysarch-";
+// Migros Yemek siparişi (getMigrosOrdersForList) — salt okunur, detay sayfası yok.
+export const MIGROS_ARCHIVE_ID_PREFIX = "mgarch-";
 
 interface OrderListCardProps {
   order: Order;
@@ -91,10 +97,12 @@ function OrderListCardImpl({
   const sourceBadge = order.source ? SOURCE_BADGE[order.source] : null;
   const isTrendyol = order.source === "trendyol";
   const isYs = order.source === "yemeksepeti";
+  const isMg = order.source === "migros";
   // Köşe şeritli pazaryeri kartı (Trendyol turuncu, Yemeksepeti kırmızı).
-  const isMarket = isTrendyol || isYs;
+  const isMarket = isTrendyol || isYs || isMg;
   // Arşivden gelen pazaryeri siparişi: durum platformda yönetilir → menü yok.
-  const isYsArchived = order.id.startsWith(YEMEKSEPETI_ARCHIVE_ID_PREFIX);
+  const isYsArchived =
+    order.id.startsWith(YEMEKSEPETI_ARCHIVE_ID_PREFIX) || order.id.startsWith(MIGROS_ARCHIVE_ID_PREFIX);
   const isArchived = order.id.startsWith(TRENDYOL_ARCHIVE_ID_PREFIX) || isYsArchived;
   const isActive =
     order.status === "pending" ||
@@ -116,13 +124,14 @@ function OrderListCardImpl({
         isTrendyol &&
           "bg-linear-to-r from-orange-50/70 via-white to-white border-orange-200/80",
         isYs && "bg-linear-to-r from-red-50/70 via-white to-white border-red-200/80",
+        isMg && "bg-linear-to-r from-amber-50/70 via-white to-white border-amber-200/80",
       )}
     >
       {/* Sol kenar şeridi — Trendyol için kalın yeşil, diğerleri için status rengi */}
       <div
         className={cn(
           "absolute left-0 top-0 bottom-0",
-          isTrendyol ? "w-1.5 bg-orange-600" : isYs ? "w-1.5 bg-red-600" : "w-1",
+          isTrendyol ? "w-1.5 bg-orange-600" : isYs ? "w-1.5 bg-red-600" : isMg ? "w-1.5 bg-amber-500" : "w-1",
           !isMarket && config.accent,
         )}
       />
@@ -152,6 +161,17 @@ function OrderListCardImpl({
           <span className="text-[10px] font-bold uppercase tracking-wider">Yemeksepeti</span>
         </div>
       )}
+      {isMg && (
+        <div
+          className="absolute top-0 right-0 z-10 flex items-center gap-1.5 rounded-bl-xl bg-amber-500 px-2.5 py-1 text-white shadow-sm"
+          title="Migros Yemek siparişi"
+        >
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px] font-black text-amber-700">
+            M
+          </span>
+          <span className="text-[10px] font-bold uppercase tracking-wider">Migros</span>
+        </div>
+      )}
 
       <CardContent className="flex flex-col md:flex-row md:items-stretch gap-3 md:gap-4 p-4 pl-5">
         {/* Sol: sipariş + müşteri. Üst satırda yalnız kimlik + uyarılar (renkli);
@@ -164,10 +184,11 @@ function OrderListCardImpl({
               "flex items-center gap-2 flex-wrap",
               isTrendyol && "pr-26 md:pr-0",
               isYs && "pr-32 md:pr-0",
+              isMg && "pr-24 md:pr-0",
             )}
           >
             <span className="font-bold text-lg leading-none tabular-nums">
-              #{isYs ? (order.orderCode ?? order.orderNumber) : order.orderNumber}
+              #{isYs || isMg ? (order.orderCode ?? order.orderNumber) : order.orderNumber}
             </span>
             <span
               className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${config.color}`}

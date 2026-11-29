@@ -27,6 +27,7 @@ import { GoogleContactsCard } from "@/components/settings/GoogleContactsCard";
 import { CashAlertCard } from "@/components/settings/CashAlertCard";
 import { TrendyolAccountsCard } from "@/components/settings/TrendyolAccountsCard";
 import { YemeksepetiBridgeCard } from "@/components/settings/YemeksepetiBridgeCard";
+import { MigrosCard } from "@/components/settings/MigrosCard";
 import { TrendyolPrintAgentCard } from "@/components/settings/TrendyolPrintAgentCard";
 import { StationPrintCard } from "@/components/settings/StationPrintCard";
 import { Button } from "@/components/ui/button";
@@ -455,6 +456,9 @@ export default function SettingsPage() {
 
         {/* Yemeksepeti — panelden okuyan Chrome eklentisi (indirme + durum) */}
         <YemeksepetiBridgeCard />
+
+        {/* Migros Yemek — webhook ile sipariş + durum geri bildirimi */}
+        <MigrosCard />
 
         {/* Google Kişiler — müşteriler telefon rehberine otomatik */}
         <GoogleContactsCard />

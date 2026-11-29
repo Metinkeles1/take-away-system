@@ -10,6 +10,7 @@ import type { PanelSummary } from "@/actions/panel";
 import type { CourierCashState } from "@/actions/courierCash";
 import { cn } from "@/lib/utils";
 import type { Order } from "@/types";
+import { isPlatformOrder } from "@/lib/orders/platform";
 
 import { useNow, type PanelBoard } from "./usePanelData";
 import { PanelOrderCard, ageMinutes, ageTone } from "./PanelOrderCard";
@@ -24,7 +25,7 @@ import { useNewOrderAlert } from "./useNewOrderAlert";
 // Uzun listeler yalnız kendi kutusunda kayar. Dar ekranda sekmelere bölünür.
 // Veri sayfadan (src/app/page.tsx) gelir; bu bileşen yalnız ekranı çizer.
 
-type Channel = "all" | "manual" | "trendyol" | "yemeksepeti";
+type Channel = "all" | "manual" | "trendyol" | "yemeksepeti" | "migros";
 type MobileTab = "waiting" | "assigned" | "couriers";
 
 const DEFAULT_TARGET = 35;
@@ -55,7 +56,7 @@ export function PanelView({
 
   const all = useMemo<Order[]>(() => {
     if (!board) return [];
-    return [...board.orders, ...board.trendyolOrders, ...(board.yemeksepetiOrders ?? [])]
+    return [...board.orders, ...board.trendyolOrders, ...(board.yemeksepetiOrders ?? []), ...(board.migrosOrders ?? [])]
       .filter((o) => o.status === "pending" || o.status === "preparing" || o.status === "on-the-way")
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()); // en eski üstte
   }, [board]);
@@ -64,7 +65,7 @@ export function PanelView({
     channel === "all"
       ? true
       : channel === "manual"
-        ? o.source !== "trendyol" && o.source !== "yemeksepeti"
+        ? !isPlatformOrder(o)
         : o.source === channel,
   );
   const waiting = filtered.filter((o) => !o.courier && o.status !== "on-the-way");
@@ -72,6 +73,7 @@ export function PanelView({
   const lateCount = all.filter((o) => ageTone(ageMinutes(o, now), target) === "late").length;
   const tyCount = all.filter((o) => o.source === "trendyol").length;
   const ysCount = all.filter((o) => o.source === "yemeksepeti").length;
+  const mgCount = all.filter((o) => o.source === "migros").length;
 
   const syncTrendyol = async () => {
     setSyncing(true);
@@ -212,6 +214,7 @@ export function PanelView({
                   ["manual", "Telefon"],
                   ["trendyol", `Trendyol${tyCount ? ` ${tyCount}` : ""}`],
                   ["yemeksepeti", `Yemeksepeti${ysCount ? ` ${ysCount}` : ""}`],
+                  ...(mgCount ? ([["migros", `Migros ${mgCount}`]] as const) : []),
                 ] as const
               ).map(([k, l]) => (
                 <button

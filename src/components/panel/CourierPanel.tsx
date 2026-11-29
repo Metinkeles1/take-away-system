@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import type { CourierCashRow, CourierCashState } from "@/actions/courierCash";
 import { cn, formatCurrencyShort } from "@/lib/utils";
 import type { Order } from "@/types";
+import { isPlatformOrder } from "@/lib/orders/platform";
 import { handOverCash } from "./orderActions";
 
 interface Row {
@@ -102,7 +103,7 @@ export function CourierPanel({
                 <p className="truncate text-xs text-muted-foreground">
                   {r.onRoad > 0 ? (
                     <>
-                      {r.carrying.map((o) => `#${o.source === "trendyol" || o.source === "yemeksepeti" ? (o.orderCode ?? String(o.orderNumber)).slice(-5) : o.orderNumber}`).join(" ")}
+                      {r.carrying.map((o) => `#${isPlatformOrder(o) ? (o.orderCode ?? String(o.orderNumber)).slice(-5) : o.orderNumber}`).join(" ")}
                       <span className="text-muted-foreground/70">
                         {" "}· en eski {Math.max(0, Math.floor((now - new Date(r.carrying[0].createdAt).getTime()) / 60000))} dk
                       </span>

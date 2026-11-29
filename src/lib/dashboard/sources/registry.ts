@@ -11,6 +11,7 @@ export const ADAPTERS = {
   // Getir/Yemeksepeti için manuel DB üzerinden:
   getir: createManualAdapter("getir"),
   yemeksepeti: createManualAdapter("yemeksepeti"),
+  migros: createManualAdapter("migros"),
 } as const satisfies Record<DashboardSource, DashboardSourceAdapter>;
 
 export type AdapterKey = keyof typeof ADAPTERS;

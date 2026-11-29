@@ -912,6 +912,7 @@ const CHANNEL_LABELS: Record<OrderSource, string> = {
   trendyol: "Trendyol",
   getir: "Getir",
   yemeksepeti: "Yemeksepeti",
+  migros: "Migros Yemek",
 };
 
 export interface ChannelBreakdown {

@@ -157,7 +157,7 @@ export type OrderStatus =
 
 // ─── Sipariş Kaynağı ─────────────────────────────────────────────────────────
 // Manuel = panelden açılan; diğerleri 3. parti pazaryeri entegrasyonları
-export type OrderSource = "manual" | "trendyol" | "getir" | "yemeksepeti";
+export type OrderSource = "manual" | "trendyol" | "getir" | "yemeksepeti" | "migros";
 
 // ─── Tahsilat Durumu ─────────────────────────────────────────────────────────
 // "paid" = ödeme alındı (varsayılan). "open" = açık hesap, ödeme sonra alınacak.
@@ -236,6 +236,9 @@ export interface Order {
   // Trendyol: müşteri numarası gizli, çağrı merkezi aranır ve bu PIN tuşlanır
   // (address.pinCode). Kurye "Ara" düğmesi tel: bağlantısına ekler.
   callPin?: string;
+  // Teslimatı platformun kendi kuryesi yapıyor (Migros kuryesi) — bizim kurye
+  // ekranında görünmez, panelde "Migros · <kurye>" olarak durur.
+  platformDelivery?: boolean;
   // Tahsilat durumu — "open" ise açık hesap (henüz ödenmedi). Varsayılan "paid".
   // Kısmi ödenen sipariş tamamı tahsil edilene kadar "open" kalır (kalan = alacak).
   paymentStatus?: PaymentStatus;

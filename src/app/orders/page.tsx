@@ -29,6 +29,7 @@ import { OrdersList } from "@/components/orders/OrdersList";
 import { useOrdersSync } from "@/hooks/useOrdersSync";
 import { getTrendyolOrdersForList } from "@/actions/trendyolArchive";
 import { getYemeksepetiOrdersForList } from "@/actions/yemeksepetiCourier";
+import { getMigrosOrdersForList } from "@/actions/migrosCourier";
 import { TrendyolOrderSheet } from "@/components/dashboard/komuta/TrendyolOrderSheet";
 
 // Trendyol listesi arka planda bu aralıkla tazelenir (arşiv kendi içinde en
@@ -85,8 +86,9 @@ export default function OrdersPage() {
       Promise.all([
         getTrendyolOrdersForList(ordersPeriod).catch(() => [] as Order[]),
         getYemeksepetiOrdersForList(ordersPeriod).catch(() => [] as Order[]),
-      ]).then(([ty, ys]) => {
-        if (alive) setTyFetched({ period: ordersPeriod, orders: [...ty, ...ys] });
+        getMigrosOrdersForList(ordersPeriod).catch(() => [] as Order[]),
+      ]).then(([ty, ys, mg]) => {
+        if (alive) setTyFetched({ period: ordersPeriod, orders: [...ty, ...ys, ...mg] });
       });
     load();
     const t = setInterval(load, TY_REFRESH_MS);
@@ -102,6 +104,7 @@ export default function OrdersPage() {
   );
   const tyOrders = useMemo(() => marketOrders.filter((o) => o.source === "trendyol"), [marketOrders]);
   const ysOrders = useMemo(() => marketOrders.filter((o) => o.source === "yemeksepeti"), [marketOrders]);
+  const mgOrders = useMemo(() => marketOrders.filter((o) => o.source === "migros"), [marketOrders]);
 
   // Kanal filtresi + yeni→eski birleşik liste (+ seçili tarih aralığı).
   const orders = useMemo(() => {
@@ -109,6 +112,7 @@ export default function OrdersPage() {
     if (channel === "own") list = ownOrders;
     else if (channel === "trendyol") list = tyOrders;
     else if (channel === "yemeksepeti") list = ysOrders;
+    else if (channel === "migros") list = mgOrders;
     else if (marketOrders.length === 0) list = ownOrders;
     else
       list = [...ownOrders, ...marketOrders].sort(
@@ -120,7 +124,7 @@ export default function OrdersPage() {
       const t = new Date(o.createdAt).getTime();
       return t >= start && t < end;
     });
-  }, [channel, ownOrders, tyOrders, ysOrders, marketOrders, dateRange]);
+  }, [channel, ownOrders, tyOrders, ysOrders, mgOrders, marketOrders, dateRange]);
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [payFilter, setPayFilter] = useState<PaymentFilter>("all");
   const [courierFilter, setCourierFilter] = useState<CourierFilter>("all");

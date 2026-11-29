@@ -1,0 +1,4149 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "Gourmet - Pos Firm",
+    "version": "v1"
+  },
+  "paths": {
+    "/Mapping/GetOrderStatusList": {
+      "get": {
+        "tags": [
+          "Mapping"
+        ],
+        "summary": "Sipariş durum tiplerini getiren servistir. GET metodu olduğundan şifreleme işlemi yapılmaz.\nGets order status types. Since this is a GET method, encryption is not applied.",
+        "description": "    GET Mapping/GetOrderStatusList\n            \nData listesi sipariş işlemlerinde gönderilecek statü bilgilerini ve açıklamalarını içerir.\nÖrnek statüler: Approved, Rejected, Prepared, Delivery, Completed.\n            \nThe data list contains status values and descriptions to be sent in order operations.\nExample statuses: Approved, Rejected, Prepared, Delivery, Completed.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Api.Application.Features.Mapping.Dtos.MappingDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Mapping/GetStoreStatusList": {
+      "get": {
+        "tags": [
+          "Mapping"
+        ],
+        "summary": "Restoran/şube durum tiplerini getiren servistir.\nGets restaurant/store status types.",
+        "description": "    GET Mapping/GetStoreStatusList\n            \nRestoranın satışa açık, geçici kapalı, taslak veya pasif gibi durum değerlerini döner.\nReturns restaurant status values such as open, temporarily closed, draft or passive.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Api.Application.Features.Mapping.Dtos.MappingDto]]"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/Mapping/v2/GetCancelReasons": {
+      "get": {
+        "tags": [
+          "Mapping"
+        ],
+        "summary": "Sipariş iptal sebeplerini getiren servistir.\nGets order cancellation reasons.",
+        "description": "    GET Mapping/v2/GetCancelReasons\n            \nV2/UpdateOrderStatus ve V2/CancelOrder metotlarında cancelReasonId alanına karşılık gelen iptal sebebi listesini döner.\nReturns the cancellation reason list whose reasonId maps to cancelReasonId in V2/UpdateOrderStatus and V2/CancelOrder.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV2Dto]]"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/Mapping/v3/GetCancelReasons": {
+      "get": {
+        "tags": [
+          "Mapping"
+        ],
+        "summary": "Teslimat tipine göre sipariş iptal sebeplerini getirir.",
+        "parameters": [
+          {
+            "name": "DeliveryProvider",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV3Dto]]"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Microsoft.AspNetCore.Mvc.ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/Menu/MenuByStoreGroupId": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Gönderilen Zincir Id (StoreGroupId) bilgisine göre ilgili zincire tanımlanmış tüm menü isimlerini ve id bilgilerini getirir.\nGets all menu names and ids defined for the chain by the submitted StoreGroupId.",
+        "description": "Örnek request / Example request:\n            \n    POST Menu/MenuByStoreGroupId\n    {\n        \"storeGroupId\":80\n    }",
+        "requestBody": {
+          "description": "StoreGroupId: Zincir/Marka Id bilgisi. / Chain or brand id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuByStoreGroupId.MenuByStoreGroupIdQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuByStoreGroupId.MenuByStoreGroupIdQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuByStoreGroupId.MenuByStoreGroupIdQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuStoreGroupDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/MenuDetails": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Menü içerisindeki tüm menü başlıkları ve başlıklar altındaki ürünleri getirir; opsiyonlar ve çıkarılabilir malzemeler bu serviste dönmez.\nGets all menu headers and products under those headers; options and removable ingredients are not returned by this service.",
+        "description": "Örnek request / Example request:\n            \n    POST Menu/MenuDetails\n    {\n        \"id\":79,\n        \"storeGroupId\":80\n    }",
+        "requestBody": {
+          "description": "id: Menü Id bilgisi. / Menu id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain or brand id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuDetails.MenuDetailsQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuDetails.MenuDetailsQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.MenuDetails.MenuDetailsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuDetailsDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/GetMenuItems": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "İlgili menü içerisindeki ürün listesini başlık bilgileri olmadan getirir; opsiyonlar ve çıkarılabilir malzemeler bu serviste dönmez.\nGets the product list in the menu without header information; options and removable ingredients are not returned by this service.",
+        "description": "Örnek request / Example request:\n\n    POST Menu/GetMenuItems\n    {\n        \"menuId\":80\n    }",
+        "requestBody": {
+          "description": "menuId: Menü Id bilgisi. / Menu id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuItems.GetMenuItemsQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuItems.GetMenuItemsQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuItems.GetMenuItemsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuItemDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/GetStoreMenusByStoreIds": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Gönderilen Şube Id bilgileri ile ilgili şubelerde aktif olarak kullanılan menü bilgilerini getirir.\nGets the menu information actively used by the submitted store ids.",
+        "description": "Örnek request / Example request:\n\n    POST Menu/GetStoreMenusByStoreIds\n    {\n        \"storeIds\":[\n            23000000100252,23000000100476\n        ]\n    }",
+        "requestBody": {
+          "description": "storeIds: Şube Id listesidir. / Store id list.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetStoreMenusByStoreIds.GetStoreMenusByStoreIdsQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetStoreMenusByStoreIds.GetStoreMenusByStoreIdsQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetStoreMenusByStoreIds.GetStoreMenusByStoreIdsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.StoreMenuDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/GetMenuDetailsByStoreAndStoreGroupId": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "İlgili restorandaki menü detayları ve menüde bulunan ürünlerin restorandaki durumlarını getirir.\nGets menu details for the restaurant and the restaurant-specific statuses of products in the menu.",
+        "description": "Örnek request / Example request:\n            \n    POST Menu/GetMenuDetailsByStoreAndStoreGroupId\n    {\n        \"storeId\":230000001032001,\n        \"storeGroupId\":102\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran/Şube Id bilgisi. / Restaurant or store id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain or brand id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuDetailsByStoreAndStoreGroupId.GetMenuDetailsByStoreAndStoreGroupIdQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuDetailsByStoreAndStoreGroupId.GetMenuDetailsByStoreAndStoreGroupIdQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetMenuDetailsByStoreAndStoreGroupId.GetMenuDetailsByStoreAndStoreGroupIdQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuDetailsDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/UpdateBatchPrice": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Bir menüdeki ürün fiyatlarını toplu güncellemek için kullanılır; yalnızca güncellenmek istenen ürünlerin gönderilmesi yeterlidir.\nUpdates product prices in a menu in bulk; it is enough to send only the products that should be updated.",
+        "description": "Örnek request / Example request:\n\n    POST Menu/UpdateBatchPrice\n    {\n     \"storeId\": 23000000100358,\n     \"storeGroupId\": 213,\n     \"menuId\": 79,\n     \"prices\": [\n       {\n         \"menuItemId\": 1551,\n         \"productId\": 455,\n         \"defaultPrimaryPrice\": 100,\n         \"defaultPrimaryDiscountedPrice\": 90\n       }\n     ]\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran/Şube Id bilgisi. / Restaurant or store id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain or brand id.\nmenuId: Güncellemelerin yapılacağı menü Id bilgisi. / Target menu id.\nprices: Güncellenecek ürün id ve fiyat bilgileri. / Product id and price information to update.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateBatchPrice.UpdateBatchPriceCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateBatchPrice.UpdateBatchPriceCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateBatchPrice.UpdateBatchPriceCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/GetAllOptionsByMenuId": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Bir menü içerisindeki tüm ürünlere ait opsiyon ve opsiyon başlığı bilgilerini getirir.\nGets option and option header information for all products in a menu.",
+        "description": "Örnek request / Example request:\n\n    POST Menu/GetAllOptionsByMenuId\n    {\n        \"menuId\":80,\n    }\n    \nOwnerId bilgisi, ilgili opsiyon bilgilerinin Menü'deki hangi ProductId'ye ait olduğunun bilgisini içermektedir.\nObjectOptionItemInfosV2 listelerinin içerisindeki kayıtlarda, objectType=\"PRODUCT\" ise, bu aynı zamanda menüdeki başka bir ürüne tekabul etmektedir.\nObject tip bilgisi PRODUCT olan kayıtlarda, objectId bilgisi de Menü içerisindeki ilgili ürünün ID'sine tekabül etmektedir.\nBu yapının kurulmasının sebebi, Menü'deki bir ürün aynı zamanda başka bir ürünün alt opsiyonu olarak atanmış olabilmesidir.\n            \nOwnerId identifies the ProductId that owns the option information in the menu.\nWhen records in ObjectOptionItemInfosV2 have objectType=\"PRODUCT\", the option also represents another product in the menu.\nFor PRODUCT records, objectId maps to that product's id in the menu.",
+        "requestBody": {
+          "description": "menuId: Menü Id bilgisi. / Menu id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetAllOptionsByMenuId.GetAllOptionsByMenuIdQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetAllOptionsByMenuId.GetAllOptionsByMenuIdQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Queries.GetAllOptionsByMenuId.GetAllOptionsByMenuIdQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OwnerOptionItemDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Menu/UpdateProductStatusByStoreId": {
+      "post": {
+        "tags": [
+          "Menu"
+        ],
+        "summary": "Bir ürünün ilgili şubedeki aktiflik durumunu açmak veya kapatmak için kullanılır.\nActivates or deactivates a product for the specified store.",
+        "description": "Örnek request / Example request:\n\n    POST Menu/UpdateProductStatusByStoreId\n    {\n        \"storeId\":23000000100358,\n        \"productId\":23000000010194,\n        \"status\":\"ACTIVE\"\n    }",
+        "requestBody": {
+          "description": "storeId: Şube Id; productId: Ürün Id; status: ACTIVE veya PASSIVE. / storeId, productId and status as ACTIVE or PASSIVE.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateProductStatusByStoreId.UpdateProductStatusByStoreIdCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateProductStatusByStoreId.UpdateProductStatusByStoreIdCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Commands.UpdateProductStatusByStoreId.UpdateProductStatusByStoreIdCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/OptionItem/ActivateOptionItemStatusByStore": {
+      "post": {
+        "tags": [
+          "OptionItem"
+        ],
+        "summary": "Bir opsiyonun ya da çıkarılabilir malzemenin restoran bazında statüsünü aktifleştirmek için kullanılır.\nActivates the status of an option or removable ingredient for a restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST OptionItem/ActivateOptionItemStatusByStore\n    {\n        \"storeId\":23000000100358,\n        \"optionItemId\":5542336,\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran/Şube Id bilgisi; optionItemId: Opsiyon Id bilgisi. / storeId: restaurant/store id; optionItemId: option id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.ActivateOptionItemStatusByStore.ActivateOptionItemStatusByStoreCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.ActivateOptionItemStatusByStore.ActivateOptionItemStatusByStoreCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.ActivateOptionItemStatusByStore.ActivateOptionItemStatusByStoreCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/OptionItem/DeActivateOptionItemStatusByStore": {
+      "post": {
+        "tags": [
+          "OptionItem"
+        ],
+        "summary": "Bir opsiyonun ya da çıkarılabilir malzemenin restoran bazında statüsünü pasif hale getirmek için kullanılır.\nDeactivates the status of an option or removable ingredient for a restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST OptionItem/DeActivateOptionItemStatusByStore\n    {\n        \"storeId\":23000000100358,\n        \"optionItemId\":5542336,\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran/Şube Id bilgisi; optionItemId: Opsiyon Id bilgisi. / storeId: restaurant/store id; optionItemId: option id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.DeActivateOptionItemStatusByStore.DeActivateOptionItemStatusByStoreCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.DeActivateOptionItemStatusByStore.DeActivateOptionItemStatusByStoreCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.OptionItem.Commands.DeActivateOptionItemStatusByStore.DeActivateOptionItemStatusByStoreCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Order/GetPassiveOrders": {
+      "post": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "Bir şubeye ait geçmiş siparişleri getirir.\nGets past orders for a store.",
+        "description": "Örnek request / Example request:\n\n    POST Order/GetPassiveOrders\n    {\n        \"storeId\":1231,\n        \"limit\":20,\n        \"offset\":0,\n        \"startDate\":{\n            \"year\":2026,\n            \"month\":2,\n            \"day\":10\n        },\n        \"endDate\":{\n            \"year\":2026,\n            \"month\":3,\n            \"day\":1\n        }\n    }",
+        "requestBody": {
+          "description": "storeId: Sorgulanmak istenilen şubeye ait Id bilgisi. / Store id to query.\nlimit: Maksimum kaç adet sipariş sorgulanacağı bilgisi. Minimum 1, maksimum 20. / Maximum number of orders to query. Minimum 1, maximum 20.\noffset: Belirtilen sayı kadar siparişi atlayarak sayfalama yapar. / Skips the specified number of orders for pagination.\nstartDate: Opsiyonel başlangıç tarihi; endDate ile birlikte gönderilmelidir. / Optional start date; must be sent together with endDate.\nendDate: Opsiyonel bitiş tarihi; startDate ile birlikte gönderilmelidir. / Optional end date; must be sent together with startDate.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetPassiveOrders.GetPassiveOrdersQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetPassiveOrders.GetPassiveOrdersQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetPassiveOrders.GetPassiveOrdersQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderDetailDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Order/GetSummarizedOrder": {
+      "post": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "SİPARİŞİN VE KURYENİN DURUM BİLGİSİNİ DÖNEN SERVİS\nSiparişe ait durum, kurye durumu, atanmış kurye bilgisi ve iptal bilgisi için özet döner.\nReturns a summary of order status, courier status, assigned courier information and cancellation state.",
+        "description": "Örnek request / Example request:\n\n    POST Order/GetSummarizedOrder\n    {\n        \"orderId\": 155121,\n        \"userId\":2820000\n    }",
+        "requestBody": {
+          "description": "orderId: Sipariş Id bilgisi; Migros Yemek panelindeki sipariş numarası ile aynıdır. / Order id; same as the order number on the Migros Yemek panel.\nuserId: Siparişi veren müşterinin Id bilgisi. / Id of the customer who placed the order.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetSummarizedOrder.GetSummarizedOrderQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetSummarizedOrder.GetSummarizedOrderQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Queries.GetSummarizedOrder.GetSummarizedOrderQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.ResponseModels.SummarizedOrderResponseDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Order/v2/UpdateOrderStatus": {
+      "post": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "Siparişi onaylama, reddetme, hazırlandı, kuryeye verildi veya teslim edildi olarak işaretlemek için kullanılır.\nMarks an order as approved, rejected, prepared, handed to courier or delivered.",
+        "description": "Örnek request / Example request:\n\n    POST Order/v2/UpdateOrderStatus\n    {\n        \"orderId\": 455221,\n        \"orderStatus\": \"Approved\",\n        \"storeId\":230000214522,\n        \"cancelReasonId\":23\n    }",
+        "requestBody": {
+          "description": "orderId: Sipariş Id bilgisi; Migros Yemek panelindeki sipariş numarası ile aynıdır. / Order id; same as the order number on the Migros Yemek panel.\nstoreId: Siparişi alan şubenin Id bilgisi. / Id of the store that received the order.\norderStatus: Approved, Rejected, Prepared, Delivery veya Completed değerlerinden biri. / One of Approved, Rejected, Prepared, Delivery or Completed.\ncancelReasonId: Rejected durumunda Mapping/v2/GetCancelReasons reasonId alanından gönderilmelidir. / For Rejected status, send the reasonId from Mapping/v2/GetCancelReasons.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.UpdateOrderStatusV2.UpdateOrderStatusV2Command"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.UpdateOrderStatusV2.UpdateOrderStatusV2Command"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.UpdateOrderStatusV2.UpdateOrderStatusV2Command"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Order/v2/CancelOrder": {
+      "post": {
+        "tags": [
+          "Order"
+        ],
+        "summary": "Onaylanmış bir siparişi iptal etmek için kullanılır; henüz onaylanmamış veya hazırlanmış siparişler iptal edilemez.\nCancels an approved order; orders that are not yet approved or already prepared cannot be canceled.",
+        "description": "Örnek request / Example request:\n\n    POST Order/CancelOrder\n    {\n        \"orderId\": 155121,\n        \"notifyUser\":true,\n        \"cancelReasonId\":23,\n        \"userId\":2820000\n    }",
+        "requestBody": {
+          "description": "orderId: Sipariş Id bilgisi; Migros Yemek panelindeki sipariş numarası ile aynıdır. / Order id; same as the order number on the Migros Yemek panel.\nuserId: Siparişi veren müşterinin Id bilgisi. / Id of the customer who placed the order.\nnotifyUser: Kaldırılacak alan; varsayılan olarak true gönderilebilir. / Deprecated field; true can be sent by default.\ncancelReasonId: Mapping/v2/GetCancelReasons reasonId alanından gönderilmelidir. / Send the reasonId from Mapping/v2/GetCancelReasons.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.CancelOrderV2.CancelOrderV2Command"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.CancelOrderV2.CancelOrderV2Command"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Commands.CancelOrderV2.CancelOrderV2Command"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/PaymentMethod/GetPaymentMethodsByStoreId": {
+      "post": {
+        "tags": [
+          "PaymentMethod"
+        ],
+        "summary": "Bir şubeye ait ödeme yöntemi bilgilerini ve aktiflik durumlarını getirir.\nGets payment method information and active statuses for a store.",
+        "description": "Örnek request / Example request:\n\n    POST PaymentMethod/GetPaymentMethodsByStoreId\n    {\n        \"storeId\": 23000000100358\n    }",
+        "requestBody": {
+          "description": "Sorgulanmak istenilen şubeye ait Id bilgisi. / Store id to query.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Queries.GetPaymentMethodsByStoreId.GetPaymentMethodsByStoreIdQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Queries.GetPaymentMethodsByStoreId.GetPaymentMethodsByStoreIdQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Queries.GetPaymentMethodsByStoreId.GetPaymentMethodsByStoreIdQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.ResponseModels.GetPaymentMethodsResponseDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/PaymentMethod/UpdatePaymentMethodStatus": {
+      "post": {
+        "tags": [
+          "PaymentMethod"
+        ],
+        "summary": "İlgili restoran için ödeme yöntemlerinin aktiflik durumunu günceller.\nUpdates payment method active statuses for the related restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST PaymentMethod/UpdatePaymentMethodStatus\n    {\n        \"storeId\": 23000000100358,\n        \"updatePaymentStatus\": [\n            {\n                \"name\": \"CASH_ON_DELIVERY\",\n                \"status\": true\n            },\n            {\n                \"name\": \"TICKET_ON_DELIVERY\",\n                \"status\": false\n            }\n        ]\n    }",
+        "requestBody": {
+          "description": "Güncellenecek restoran ve ödeme yöntemleri. / Restaurant and payment methods to update.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Commands.UpdatePaymentMethodStatus.UpdatePaymentMethodStatusCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Commands.UpdatePaymentMethodStatus.UpdatePaymentMethodStatusCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Commands.UpdatePaymentMethodStatus.UpdatePaymentMethodStatusCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Receipt/AddOrderReceipt": {
+      "post": {
+        "tags": [
+          "Receipt"
+        ],
+        "summary": "Siparişe ait fiş/fatura görselini yüklemek için kullanılır.\nUploads the receipt/invoice image for an order.",
+        "description": "Örnek request / Example request:\n\n    POST Receipt/AddOrderReceipt\n          curl -X 'POST' \\\n         'https://test.gourmet.migrosonline.com/Receipt/AddOrderReceipt' \\\n         -H 'accept: application/json' \\\n         -H 'XApiKey: RESTORAN_API_KEY' \\\n         -H 'Content-Type: multipart/form-data' \\\n         -F 'value=SIFRELENMIS_BODY' \\\n         -F 'file=@fis_gorseli.jpeg;type=image/jpeg'\n         \nvalue: string olarak şifrelenmiş body. Şifresiz hali şu şekilde olmalıdır\n{\n    \"orderId\": 111111111,\n    \"storeId\": 23000000111111,\n    \"receiptDate\": \"2024-07-30\"\n}\n\norderId: Sipariş Id bilgisi - long,\nstoreId: Restoran Id bilgisi - long,\nreceiptDate:Fatura/fişe ait tarih bilgisi. yyyy-MM-dd formatında olmalıdır - string,\nfile: Fiş görseli. Kabul edilen uzantılar: jpeg,jpg,png,pdf",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file",
+                  "value"
+                ],
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "description": "Şifrelenmiş body text bilgisinin gönderileceği alandır. Şifresiz JSON modelinde orderId, storeId ve receiptDate alanları bulunmalıdır.\nField used to send the encrypted body text. The decrypted JSON model must contain orderId, storeId and receiptDate."
+                  },
+                  "file": {
+                    "type": "string",
+                    "description": "Fiş/fatura görselidir. Kabul edilen uzantılar: jpeg, jpg, png, pdf.\nReceipt/invoice file. Accepted extensions: jpeg, jpg, png, pdf.",
+                    "format": "binary"
+                  }
+                }
+              },
+              "encoding": {
+                "value": {
+                  "style": "form"
+                },
+                "file": {
+                  "style": "form"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Receipt/GetReceipts": {
+      "post": {
+        "tags": [
+          "Receipt"
+        ],
+        "summary": "Gönderilen sipariş id'lerine ait fatura/fiş bilgilerine erişmek için kullanılır.\nGets receipt/invoice information for the submitted order ids.",
+        "description": "Örnek request / Example request:\n\n    POST Receipt/GetReceipts\n    {\n        \"storeId\": 1231,\n        \"orderIds\": [300112, 300113, 300114]\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\norderIds: Sipariş Id bilgilerini içeren dizi-liste. / Array-list containing order ids.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Receipt.Queries.GetReceipts.GetReceiptsQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Receipt.Queries.GetReceipts.GetReceiptsQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Receipt.Queries.GetReceipts.GetReceiptsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Receipt.Models.Dtos.OrderReceiptDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/GetStoreDetail": {
+      "get": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Header'daki api key bilgisi ile şubeye ait detay bilgilerini getirir.\nGets store detail information by using the api key in the header.",
+        "description": "Örnek request / Example request:\n\n    GET Store/GetStoreDetail",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Api.Application.Features.Store.Dtos.StoreDetailDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/GetStoreGroups": {
+      "get": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "İlgili api key bilgisine bağlı zincir restoran (marka) bilgilerini getirir.\nGets chain restaurant (brand) information linked to the related api key.",
+        "description": "Örnek request / Example request:\n\n    GET Store/GetStoreGroups",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreGroupDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/GetStores": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "İlgili api key ve zincir id bilgisine göre restoran-şube bilgilerini getirir.\nGets restaurant-store information by api key and chain id.",
+        "description": "Örnek request / Example request:\n\n    POST Store/GetStores\n    {\n        \"storeGroupId\":80\n    }",
+        "requestBody": {
+          "description": "storeGroupId: Zincir id bilgisi. / Chain id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStores.GetStoresQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStores.GetStoresQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStores.GetStoresQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/ActivateStore": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restoranı satışa açmak için kullanılır; restoran üzerinde geçici kapatma varsa bunu kaldırır.\nOpens the restaurant for sales; if the restaurant has a temporary closure, it removes it.",
+        "description": "Örnek request / Example request:\n\n    POST Store/ActivateStore\n    {\n        \"storeId\": 80\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.ActivateStore.ActivateStoreCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.ActivateStore.ActivateStoreCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.ActivateStore.ActivateStoreCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/DeActivateStore": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restoranı satışa kapatmak için kullanılır; mevcut durumda restoranı geçici olarak kapatır.\nCloses the restaurant for sales; currently this temporarily closes the restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST Store/DeActivateStore\n    {\n        \"storeId\": 80\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.DeActivateStore.DeActivateStoreCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.DeActivateStore.DeActivateStoreCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.DeActivateStore.DeActivateStoreCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/GetStoreViewStatus": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restoranın satışa açık olup olmadığı bilgisini getirir; geçici kapalı ise açılacağı tarihi de döner.\nGets whether the restaurant is open for sales; if temporarily closed, also returns the opening time.",
+        "description": "Örnek request / Example request:\n\n    POST Store/GetStoreViewStatus\n    {\n        \"storeId\": 23000000112222\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStoreViewStatus.GetStoreViewStatusQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStoreViewStatus.GetStoreViewStatusQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Queries.GetStoreViewStatus.GetStoreViewStatusQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.ResponseModels.GetStoreViewStatusResponseDto]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/AddStoreOffDate": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restoranı 1 saat, 4 saat ya da bir sonraki çalışma saati başlangıcına kadar geçici olarak kapatır.\nTemporarily closes the restaurant for 1 hour, 4 hours or until the next working-hour start.",
+        "description": "Örnek request / Example request:\n\n    POST Store/AddStoreOffDate\n    {\n        \"storeId\": 23000000112222,\n        \"storeGroupId\": 5412,\n        \"storeOffDateOption\": \"FOUR_HOUR\"\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain/Brand id.\nstoreOffDateOption: ONE_HOUR, FOUR_HOUR veya NEXT_WORK_HOUR değerlerinden biri. / One of ONE_HOUR, FOUR_HOUR or NEXT_WORK_HOUR.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.AddStoreOffDate.AddStoreOffDateCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.AddStoreOffDate.AddStoreOffDateCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.AddStoreOffDate.AddStoreOffDateCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/RemoveStoreOffDate": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restorandaki geçici kapatma kaydını kaldırarak restoranı satışa açmak için kullanılır.\nRemoves the temporary closure record from the restaurant and opens it for sales.",
+        "description": "Örnek request / Example request:\n\n    POST Store/RemoveStoreOffDate\n    {\n        \"storeId\": 23000000112222,\n        \"storeGroupId\": 5412\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain/Brand id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.RemoveStoreOffDate.RemoveStoreOffDateCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.RemoveStoreOffDate.RemoveStoreOffDateCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Commands.RemoveStoreOffDate.RemoveStoreOffDateCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/Store/RemoveIntegration": {
+      "post": {
+        "tags": [
+          "Store"
+        ],
+        "summary": "Restoranın aktif entegrasyonunu kaldırır ve entegrasyon iptal bilgisini yayınlar.",
+        "description": "POST Store/RemoveIntegration\n{\n    \"storeId\": 23000000112222,\n    \"reason\": \"Entegrasyon sona erdirildi\"\n}",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.RestaurantApiKeys.Commands.RemoveIntegration.RemoveIntegrationCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.RestaurantApiKeys.Commands.RemoveIntegration.RemoveIntegrationCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.RestaurantApiKeys.Commands.RemoveIntegration.RemoveIntegrationCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/StoreArea/ActivateArea": {
+      "post": {
+        "tags": [
+          "StoreArea"
+        ],
+        "summary": "Restorana tanımlanmış bölgeyi aktif etmek için kullanılır.\nActivates an area defined for the restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST StoreArea/ActivateArea\n    {\n        \"storeId\": 2300000111111,\n        \"hexapolygonId\": 5412\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\nhexapolygonId: Bölge Id bilgisi. / Area id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.ActivateStoreArea.ActivateStoreAreaCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.ActivateStoreArea.ActivateStoreAreaCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.ActivateStoreArea.ActivateStoreAreaCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/StoreArea/DeActivateArea": {
+      "post": {
+        "tags": [
+          "StoreArea"
+        ],
+        "summary": "Restorana tanımlanmış bölgeyi pasif duruma getirmek için kullanılır.\nDeactivates an area defined for the restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST StoreArea/DeActivateArea\n    {\n        \"storeId\": 2300000111111,\n        \"hexapolygonId\": 5412\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\nhexapolygonId: Bölge Id bilgisi. / Area id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.DeActivateStoreArea.DeActivateStoreAreaCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.DeActivateStoreArea.DeActivateStoreAreaCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Commands.DeActivateStoreArea.DeActivateStoreAreaCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/StoreArea/GetStoreAreas": {
+      "post": {
+        "tags": [
+          "StoreArea"
+        ],
+        "summary": "Restorana tanımlanmış bölgelerin isim, id ve aktiflik bilgilerini getirir.\nGets name, id and activeness information for areas defined for the restaurant.",
+        "description": "Örnek request / Example request:\n\n    POST StoreArea/GetStoreAreas\n    {\n        \"storeId\": 2300000111111,\n        \"storeGroupId\": 1234\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\nstoreGroupId: Zincir/Marka Id bilgisi. / Chain/Brand id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Queries.GetStoreAreas.GetStoreAreasQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Queries.GetStoreAreas.GetStoreAreasQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.StoreArea.Queries.GetStoreAreas.GetStoreAreasQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Hexapolygon.Models.Dtos.HexapolygonDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/WorkingHour/UpsertStoreTimeSlot": {
+      "post": {
+        "tags": [
+          "WorkingHour"
+        ],
+        "summary": "Çalışma günlerini ve saatlerini güncellemek için kullanılır.\nUpdates working days and hours.",
+        "description": "Örnek request / Example request:\n\n    POST WorkingHour/UpsertStoreTimeSlot\n    {\n      \"storeId\": 80,\n      \"timeSlotIds\": [\n        {\n          \"startDay\": \"PAZARTESİ\",\n          \"startHour\": \"11:00\",\n          \"endHour\": \"20:00\",\n          \"active\": true\n        },\n        {\n          \"startDay\": \"SALI\",\n          \"startHour\": \"11:00\",\n          \"endHour\": \"20:00\",\n          \"active\": true\n        }\n      ]\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.\ntimeSlotIds: Çalışma günleri ve saatlerini içerir; startDay liste içinde unique olmalıdır. / Contains working days and hours; startDay must be unique in the list.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Commands.UpsertStoreTimeSlot.UpsertStoreTimeSlotCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Commands.UpsertStoreTimeSlot.UpsertStoreTimeSlotCommand"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Commands.UpsertStoreTimeSlot.UpsertStoreTimeSlotCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/WorkingHour/GetStoreTimeSlot": {
+      "post": {
+        "tags": [
+          "WorkingHour"
+        ],
+        "summary": "Bir restorana-şubeye ait çalışma saatlerini getirir.\nGets working hours for a restaurant-store.",
+        "description": "Örnek request / Example request:\n\n    POST WorkingHour/GetStoreTimeSlot\n    {\n        \"storeId\": 800\n    }",
+        "requestBody": {
+          "description": "storeId: Restoran Id bilgisi. / Restaurant id.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Queries.GetStoreTimeSlot.GetStoreTimeSlotQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Queries.GetStoreTimeSlot.GetStoreTimeSlotQuery"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Queries.GetStoreTimeSlot.GetStoreTimeSlotQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.WorkingHours.Models.Dtos.WorkingHoursDto]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Microsoft.AspNetCore.Mvc.ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": { }
+      },
+      "gourmet.Api.Application.Features.Mapping.Dtos.MappingDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Parametre kaydına ait Id bilgisidir.\nId of the parameter record.",
+            "nullable": true
+          },
+          "parameterKey": {
+            "type": "string",
+            "description": "Entegratör tarafında kullanılacak parametre anahtarıdır. Order status için UpdateOrderStatus servisindeki orderStatus parametresine karşılık gelir.\nParameter key to be used by the integrator. For order status, it maps to the orderStatus parameter in UpdateOrderStatus.",
+            "nullable": true
+          },
+          "parameterValue": {
+            "type": "string",
+            "description": "Parametre değeri.\nParameter value",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "İlgili statü veya parametre bilgisinin açıklamasını içerir.\nDescription of the related status or parameter.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Mapping servislerinde dönen parametre bilgisidir.\nParameter information returned by mapping services."
+      },
+      "gourmet.Api.Application.Features.Menu.Commands.UpdateBatchPrice.UpdateBatchPriceCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran/Şube Id bilgisidir.\nRestaurant or store id.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain or brand id.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Güncellemelerin hangi menüde yapılacağını belirten menü Id bilgisidir.\nMenu id where the updates will be applied.",
+            "format": "int64"
+          },
+          "updaterId": {
+            "type": "integer",
+            "description": "Güncellemeyi yapan kullanıcı Id bilgisidir.\nUser id of the updater.",
+            "format": "int64"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Api.Application.Features.Menu.Dtos.MenuHeaderItemPriceDto"
+            },
+            "description": "Güncellenecek ürünlere ait id ve fiyat bilgilerini içeren listedir.\nList containing id and price information for the products to update.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir menüdeki ürün fiyatlarını toplu güncelleyen request modelidir.\nRequest model for updating product prices in a menu in bulk."
+      },
+      "gourmet.Api.Application.Features.Menu.Commands.UpdateProductStatusByStoreId.UpdateProductStatusByStoreIdCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Şubeye ait Id bilgisidir. Long tipindedir.\nStore id. Type: long.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Ürüne ait Id bilgisidir. Long tipindedir.\nProduct id. Type: long.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Ürünün şubedeki aktiflik değeridir. Alabileceği değerler: ACTIVE, PASSIVE.\nProduct status in the store. Allowed values: ACTIVE, PASSIVE.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir ürünün ilgili şubedeki aktiflik durumunu düzenleyen request modelidir.\nRequest model for changing a product's active status for a store."
+      },
+      "gourmet.Api.Application.Features.Menu.Dtos.MenuHeaderItemPriceDto": {
+        "type": "object",
+        "properties": {
+          "menuItemId": {
+            "type": "integer",
+            "description": "Ürün ile menü arasındaki ara tablo Id bilgisidir.\nIntermediate id connecting the product and the menu.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Ürüne ait Id bilgisidir.\nProduct id.",
+            "format": "int64"
+          },
+          "defaultPrimaryPrice": {
+            "type": "number",
+            "description": "Ürünün kuruş cinsinden fiyat bilgisidir. PDF notuna göre indirimli fiyat ile aynı gönderilmelidir.\nProduct price in pennies. According to the PDF note, it should be sent with the same value as the discounted price.",
+            "format": "double"
+          },
+          "defaultPrimaryDiscountedPrice": {
+            "type": "number",
+            "description": "Ürünün kuruş cinsinden indirimli/satış fiyat bilgisidir. PDF notuna göre defaultPrimaryPrice ile aynı gönderilmelidir.\nProduct discounted/sale price in pennies. According to the PDF note, it should be sent with the same value as defaultPrimaryPrice.",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Toplu fiyat güncellemesinde gönderilen ürün fiyat bilgisidir.\nProduct price information sent in a batch price update."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.GetAllOptionsByMenuId.GetAllOptionsByMenuIdQuery": {
+        "type": "object",
+        "properties": {
+          "menuId": {
+            "type": "integer",
+            "description": "Menüye ait Id bilgisidir. Long tipindedir.\nMenu id. Type: long.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir menü içerisindeki ürünlere ait tüm opsiyon bilgilerini sorgulayan request modelidir.\nRequest model for querying all option information for products in a menu."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.GetMenuDetailsByStoreAndStoreGroupId.GetMenuDetailsByStoreAndStoreGroupIdQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran/Şube Id bilgisidir.\nRestaurant or store id.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain or brand id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana özel menü detaylarını şube ve zincir bilgisiyle sorgulayan request modelidir.\nRequest model for querying restaurant-specific menu details by store and chain information."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.GetMenuItems.GetMenuItemsQuery": {
+        "type": "object",
+        "properties": {
+          "menuId": {
+            "type": "integer",
+            "description": "Menüye ait Id bilgisidir. Long tipindedir.\nMenu id. Type: long.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menü içerisindeki ürünleri başlık bilgileri olmadan sorgulayan request modelidir.\nRequest model for querying products in a menu without header information."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.GetStoreMenusByStoreIds.GetStoreMenusByStoreIdsQuery": {
+        "type": "object",
+        "properties": {
+          "storeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Şube Id bilgilerini içeren long tipindeki listedir.\nList of store ids. Each value is a long.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Şube Id listesi ile aktif kullanılan menüleri sorgulayan request modelidir.\nRequest model for querying actively used menus by a list of store ids."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.MenuByStoreGroupId.MenuByStoreGroupIdQuery": {
+        "type": "object",
+        "properties": {
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir Id bilgisidir. Long tipindedir.\nChain id. Type: long.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "StoreGroupId ile zincire tanımlanmış menüleri sorgulayan request modelidir.\nRequest model for listing menus defined for a chain by StoreGroupId."
+      },
+      "gourmet.Api.Application.Features.Menu.Queries.MenuDetails.MenuDetailsQuery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Menüye ait Id bilgisidir. Long tipindedir.\nMenu id. Type: long.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir Id bilgisidir. Long tipindedir.\nChain id. Type: long.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menü detaylarını StoreGroupId ve menü Id ile sorgulayan request modelidir.\nRequest model for querying menu details by StoreGroupId and menu id."
+      },
+      "gourmet.Api.Application.Features.OptionItem.Commands.ActivateOptionItemStatusByStore.ActivateOptionItemStatusByStoreCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "optionItemId": {
+            "type": "integer",
+            "description": "Opsiyon Id bilgisidir.\nOption id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir opsiyonun ya da çıkarılabilir malzemenin restoran bazında statüsünü aktifleştiren request modelidir.\nRequest model for activating an option or removable ingredient for a restaurant."
+      },
+      "gourmet.Api.Application.Features.OptionItem.Commands.DeActivateOptionItemStatusByStore.DeActivateOptionItemStatusByStoreCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "optionItemId": {
+            "type": "integer",
+            "description": "Opsiyon Id bilgisidir.\nOption id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir opsiyonun ya da çıkarılabilir malzemenin restoran bazında statüsünü pasif hale getiren request modelidir.\nRequest model for deactivating an option or removable ingredient for a restaurant."
+      },
+      "gourmet.Api.Application.Features.Order.Commands.CancelOrderV2.CancelOrderV2Command": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Siparişin Id bilgisidir. Migros Yemek panelindeki sipariş numarası bilgisi ile aynıdır.\nOrder id. Same as the order number on the Migros Yemek panel.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Siparişi alan şubenin Id bilgisidir.\nId of the store that received the order.",
+            "format": "int64",
+            "nullable": true
+          },
+          "notifyUser": {
+            "type": "boolean",
+            "description": "Kaldırılacak alandır; varsayılan olarak true gönderilebilir.\nDeprecated field; true can be sent by default."
+          },
+          "cancelReasonId": {
+            "type": "integer",
+            "description": "Mapping/v2/GetCancelReasons servisinden dönen reasonId değeridir.\nThe reasonId value returned by Mapping/v2/GetCancelReasons.",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "description": "Siparişi veren müşterinin Id bilgisidir.\nId of the customer who placed the order.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Onaylanmış bir siparişi iptal eden V2 request modelidir.\nV2 request model for canceling an approved order."
+      },
+      "gourmet.Api.Application.Features.Order.Commands.UpdateOrderStatusV2.UpdateOrderStatusV2Command": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Siparişin Id bilgisidir. Migros Yemek panelindeki sipariş numarası bilgisi ile aynıdır.\nOrder id. Same as the order number on the Migros Yemek panel.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Siparişi alan şubenin Id bilgisidir.\nId of the store that received the order.",
+            "format": "int64",
+            "nullable": true
+          },
+          "orderStatus": {
+            "type": "string",
+            "description": "Yapılmak istenen işlemin enum karşılığıdır. Değerler: Approved, Rejected, Prepared, Delivery, Completed.\nEnum value for the requested operation. Values: Approved, Rejected, Prepared, Delivery, Completed.",
+            "nullable": true
+          },
+          "cancelReasonId": {
+            "type": "integer",
+            "description": "Rejected durumunda Mapping/v2/GetCancelReasons servisinden dönen reasonId değeridir.\nFor Rejected status, the reasonId value returned by Mapping/v2/GetCancelReasons.",
+            "format": "int64",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Siparişi onaylama, reddetme, hazırlandı, kuryeye verildi veya teslim edildi olarak işaretleyen request modelidir.\nRequest model for marking an order as approved, rejected, prepared, handed to courier or delivered."
+      },
+      "gourmet.Api.Application.Features.Order.Dtos.DateFilterDto": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "Yıl bilgisidir.\nYear value.",
+            "format": "int32",
+            "nullable": true
+          },
+          "month": {
+            "type": "integer",
+            "description": "Ay bilgisidir.\nMonth value.",
+            "format": "int32",
+            "nullable": true
+          },
+          "day": {
+            "type": "integer",
+            "description": "Gün bilgisidir.\nDay value.",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Geçmiş siparişleri tarih aralığına göre filtrelemek için kullanılan tarih modelidir.\nDate model used to filter past orders by date range."
+      },
+      "gourmet.Api.Application.Features.Order.Queries.GetPassiveOrders.GetPassiveOrdersQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Sorgulanmak istenilen şubeye ait Id bilgisidir.\nStore id to query.",
+            "format": "int64"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maksimum kaç adet sipariş sorgulanacağı bilgisidir. Minimum 1, maksimum 20.\nMaximum number of orders to query. Minimum 1, maximum 20.",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Belirtilen sayı kadarki siparişleri pas geçerek sayfalama sağlar.\nSkips the specified number of orders for pagination.",
+            "format": "int64"
+          },
+          "startDate": {
+            "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Dtos.DateFilterDto"
+          },
+          "endDate": {
+            "$ref": "#/components/schemas/gourmet.Api.Application.Features.Order.Dtos.DateFilterDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir şubeye ait geçmiş siparişleri sorgulayan request modelidir.\nRequest model for querying past orders for a store."
+      },
+      "gourmet.Api.Application.Features.Order.Queries.GetSummarizedOrder.GetSummarizedOrderQuery": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Siparişin Id bilgisidir. Migros Yemek panelindeki sipariş numarası bilgisi ile aynıdır.\nOrder id. Same as the order number on the Migros Yemek panel.",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "description": "Siparişi veren müşterinin Id bilgisidir.\nId of the customer who placed the order.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sipariş özet bilgisini sorgulayan request modelidir.\nRequest model for querying order summary information."
+      },
+      "gourmet.Api.Application.Features.PaymentMethod.Commands.UpdatePaymentMethodStatus.UpdatePaymentMethodStatusCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Ödeme yöntemi güncellenmek istenen restorana ait storeId bilgisidir.\nStore id of the restaurant whose payment methods will be updated.",
+            "format": "int64"
+          },
+          "updatePaymentStatus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Api.Application.Features.PaymentMethod.Dtos.PaymentStatusDto"
+            },
+            "description": "Güncelleştirilmek istenen ödeme yöntemlerini liste olarak alan modeldir.\nList model containing the payment methods to be updated.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana ait ödeme yöntemlerinin durumunu güncellemek için kullanılan istek modeli.\nRequest model used to update payment method statuses for a restaurant."
+      },
+      "gourmet.Api.Application.Features.PaymentMethod.Dtos.PaymentStatusDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Ödeme yöntemlerindeki Name alanına karşılık gelen bilgidir.\nValue corresponding to the Name field of the payment method.",
+            "nullable": true
+          },
+          "status": {
+            "type": "boolean",
+            "description": "İlgili ödeme yönteminin hangi duruma getirileceğini belirtir. True gönderilirse ödeme yöntemi açılır, false gönderilirse kapatılır.\nIndicates the target status of the payment method. If true is sent, the payment method is enabled; if false is sent, it is disabled."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Güncellenecek ödeme yöntemi durum bilgisidir.\nPayment method status information to update."
+      },
+      "gourmet.Api.Application.Features.PaymentMethod.Queries.GetPaymentMethodsByStoreId.GetPaymentMethodsByStoreIdQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Sorgulanmak istenilen şubeye ait Id bilgisidir. Long tipindedir.\nStore id to query. It is a long value.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir şubeye ait ödeme yöntemlerini sorgulamak için kullanılan istek modeli.\nRequest model used to query payment methods for a store."
+      },
+      "gourmet.Api.Application.Features.Receipt.Queries.GetReceipts.GetReceiptsQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Sipariş Id bilgilerini içeren dizi-liste bilgisidir. OrderId'ler long tipindedir.\nArray-list containing order ids. Order ids are long values.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Gönderilen sipariş id'lerine ait fatura/fiş bilgilerine erişmek için kullanılan istek modelidir.\nRequest model used to access receipt/invoice information for submitted order ids."
+      },
+      "gourmet.Api.Application.Features.RestaurantApiKeys.Commands.RemoveIntegration.RemoveIntegrationCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "gourmet.Api.Application.Features.Store.Commands.ActivateStore.ActivateStoreCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoranı satışa açmak ve varsa geçici kapatmayı kaldırmak için kullanılan istek modelidir.\nRequest model used to open the restaurant for sales and remove a temporary closure if one exists."
+      },
+      "gourmet.Api.Application.Features.Store.Commands.AddStoreOffDate.AddStoreOffDateCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain/Brand id.",
+            "format": "int64"
+          },
+          "storeOffDateOption": {
+            "type": "string",
+            "description": "Restoranın ne kadar süreliğine kapatılacağını belirtir. Gönderilebilir değerler: ONE_HOUR, FOUR_HOUR, NEXT_WORK_HOUR.\nIndicates how long the restaurant will be closed. Allowed values: ONE_HOUR, FOUR_HOUR, NEXT_WORK_HOUR.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoranı geçici olarak kapatmak için kullanılan istek modelidir.\nRequest model used to temporarily close the restaurant."
+      },
+      "gourmet.Api.Application.Features.Store.Commands.DeActivateStore.DeActivateStoreCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoranı satışa kapatmak için kullanılan istek modelidir.\nRequest model used to close the restaurant for sales."
+      },
+      "gourmet.Api.Application.Features.Store.Commands.RemoveStoreOffDate.RemoveStoreOffDateCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain/Brand id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorandaki geçici kapatma işlemini kaldırmak için kullanılan istek modelidir.\nRequest model used to remove the temporary closure from the restaurant."
+      },
+      "gourmet.Api.Application.Features.Store.Dtos.StoreDetailDto": {
+        "type": "object",
+        "properties": {
+          "integrationIsActive": {
+            "type": "boolean",
+            "description": "Restoran entegrasyonunun aktif mi pasif mi olduğunu belirtir. True ise entegrasyon aktiftir.\nIndicates whether the restaurant integration is active or passive. If true, the integration is active."
+          },
+          "id": {
+            "type": "integer",
+            "description": "Restorana ait id bilgisidir. Bazı metodların request body'lerinde StoreId alanına karşılık gelir.\nId of the restaurant. It corresponds to the StoreId field in some request bodies.",
+            "format": "int64"
+          },
+          "warehouseId": {
+            "type": "integer",
+            "description": "StoreId'nin son 6 hanesine karşılık gelen iç servis depo id bilgisidir.\nInternal service warehouse id corresponding to the last 6 digits of StoreId.",
+            "format": "int64",
+            "readOnly": true
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Restoranın bağlı olduğu zincir bilgisine ait id bilgisidir.\nId of the chain that the restaurant belongs to.",
+            "format": "int64"
+          },
+          "prepareDuration": {
+            "type": "integer",
+            "description": "Restoranın ürün hazırlık süresidir. Dakika bilgisi gelir.\nProduct preparation duration of the restaurant. Returned in minutes.",
+            "format": "int64"
+          },
+          "embeddedCuisine": {
+            "type": "string",
+            "description": "Restoranın hangi mutfak tiplerine ait ürünleri satışa sunduğu bilgisini belirtir.\nIndicates the cuisine types whose products are sold by the restaurant.",
+            "nullable": true
+          },
+          "inWorkingHours": {
+            "type": "boolean",
+            "description": "Restoranın çalışma saatleri içerisinde olup olmadığını belirtir.\nIndicates whether the restaurant is within working hours."
+          },
+          "storeName": {
+            "type": "string",
+            "description": "Restoran adı bilgisini içerir.\nContains the restaurant name.",
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Restoranın satışa açık olup olmadığını belirtir. Restoranın açık görünebilmesi için active ve inWorkingHours alanları birlikte true olmalıdır.\nIndicates whether the restaurant is open for sales. For the restaurant to appear open, both active and inWorkingHours must be true."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana ait satış, entegrasyon ve çalışma saati detay bilgilerini içeren modeldir.\nModel containing sales, integration and working-hour detail information of the restaurant."
+      },
+      "gourmet.Api.Application.Features.Store.Queries.GetStoreViewStatus.GetStoreViewStatusQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoranın satışa açık olup olmadığı bilgisini sorgulamak için kullanılan istek modelidir.\nRequest model used to query whether the restaurant is open for sales."
+      },
+      "gourmet.Api.Application.Features.Store.Queries.GetStores.GetStoresQuery": {
+        "type": "object",
+        "properties": {
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir id bilgisidir.\nChain id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "İlgili api key ve zincir id bilgisine göre restoran-şube bilgilerini sorgulamak için kullanılan istek modelidir.\nRequest model used to query restaurant-store information by api key and chain id."
+      },
+      "gourmet.Api.Application.Features.StoreArea.Commands.ActivateStoreArea.ActivateStoreAreaCommand": {
+        "type": "object",
+        "properties": {
+          "hexapolygonId": {
+            "type": "integer",
+            "description": "Bölge Id bilgisidir.\nArea id.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana tanımlanmış bölgeyi aktif etmek için kullanılan istek modelidir.\nRequest model used to activate an area defined for the restaurant."
+      },
+      "gourmet.Api.Application.Features.StoreArea.Commands.DeActivateStoreArea.DeActivateStoreAreaCommand": {
+        "type": "object",
+        "properties": {
+          "hexapolygonId": {
+            "type": "integer",
+            "description": "Bölge Id bilgisidir.\nArea id.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana tanımlanmış bölgeyi pasif duruma getirmek için kullanılan istek modelidir.\nRequest model used to deactivate an area defined for the restaurant."
+      },
+      "gourmet.Api.Application.Features.StoreArea.Queries.GetStoreAreas.GetStoreAreasQuery": {
+        "type": "object",
+        "properties": {
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain/Brand id.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restorana tanımlanmış bölgelerin isim, id ve aktiflik bilgilerini sorgulamak için kullanılan istek modelidir.\nRequest model used to query name, id and activeness information for areas defined for the restaurant."
+      },
+      "gourmet.Api.Application.Features.WorkingHour.Commands.UpsertStoreTimeSlot.UpsertStoreTimeSlotCommand": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "timeSlotIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Api.Application.Features.WorkingHour.Dtos.WorkingHourDto"
+            },
+            "description": "Çalışma günleri ve saatlerini içerir. StartDay bilgisi liste içinde unique olmalıdır; aynı gün iki kez gönderilirse servis hata döner.\nContains working days and hours. StartDay must be unique in the list; if the same day is sent twice, the service returns an error.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Çalışma günlerini ve saatlerini güncellemek için kullanılan istek modelidir.\nRequest model used to update working days and hours."
+      },
+      "gourmet.Api.Application.Features.WorkingHour.Dtos.WorkingHourDto": {
+        "type": "object",
+        "properties": {
+          "startDay": {
+            "type": "string",
+            "description": "İlgili tarihin başlangıç gününü enum olarak içerir. Gelebilecek değerler: PAZARTESİ, SALI, ÇARŞAMBA, PERŞEMBE, CUMA, CUMARTESİ, PAZAR.\nContains the start day as an enum value. Possible values: PAZARTESİ, SALI, ÇARŞAMBA, PERŞEMBE, CUMA, CUMARTESİ, PAZAR.",
+            "nullable": true
+          },
+          "startHour": {
+            "type": "string",
+            "description": "Çalışmanın başlayacağı saati belirtir. hh:mm formatında gönderilir; 10:00, 10:30, 11:00 gibi buçuklu saatler gelebilir.\nIndicates the working start time. Sent in hh:mm format; half-hour values such as 10:00, 10:30, 11:00 can be used.",
+            "nullable": true
+          },
+          "endHour": {
+            "type": "string",
+            "description": "Çalışmanın biteceği saati belirtir. startHour ile aynı input yapısına sahiptir.\nIndicates the working end time. It has the same input structure as startHour.",
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean",
+            "description": "İlgili çalışma gününde restoranın açık mı kapalı mı olacağını belirtir. True satışa açık, false satışa kapalı anlamına gelir.\nIndicates whether the restaurant is open or closed on the related working day. True means open for sales, false means closed for sales."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Gün bazında çalışma saati güncelleme bilgisidir.\nWorking-hours update information by day."
+      },
+      "gourmet.Api.Application.Features.WorkingHour.Queries.GetStoreTimeSlot.GetStoreTimeSlotQuery": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir restorana-şubeye ait çalışma saatlerini sorgulamak için kullanılan istek modelidir.\nRequest model used to query working hours for a restaurant-store."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Hexapolygon.Models.Dtos.HexapolygonDto": {
+        "type": "object",
+        "properties": {
+          "hexapolygonId": {
+            "type": "integer",
+            "description": "Bölge Id bilgisidir. Bölgeyi açmak ve kapamakta kullanılan endpointlerde kullanılır.\nArea id. It is used by the endpoints that activate and deactivate an area.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Bölgenin isim bilgisidir.\nName of the area.",
+            "nullable": true
+          },
+          "activeness": {
+            "type": "boolean",
+            "description": "Bölgenin aktif olup olmadığı bilgisini getirir.\nIndicates whether the area is active."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoran bölge bilgisidir.\nRestaurant area information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ImageUrlDto": {
+        "type": "object",
+        "properties": {
+          "urls": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.UrlDto"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Görselin ait olduğu ürün Id bilgisidir.\nId of the product that owns the image.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Ürüne ait görsel URL bilgilerini içerir.\nContains image URL information for a product."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuDetailsDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "İlgili menüye ait Id bilgisidir.\nId of the related menu.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir Id bilgisidir.\nChain id.",
+            "format": "int64"
+          },
+          "totalProductCount": {
+            "type": "integer",
+            "description": "Mevcut menüdeki ürün sayısını belirtir.\nIndicates the product count in the current menu.",
+            "format": "int64"
+          },
+          "productCountWithImage": {
+            "type": "integer",
+            "description": "Resmi olan ürün sayısını belirtir.\nIndicates the number of products with images.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Menü ismini belirtir.\nMenu name.",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Menünün oluşturulma zamanını epoch timestamp olarak belirtir.\nMenu creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "creatorId": {
+            "type": "integer",
+            "description": "Menüyü oluşturan kullanıcı Id bilgisidir.\nId of the user who created the menu.",
+            "format": "int64"
+          },
+          "lastUpdatedAt": {
+            "type": "integer",
+            "description": "Menünün son güncellenme zamanını epoch timestamp olarak belirtir.\nLast menu update time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "lastUpdaterId": {
+            "type": "integer",
+            "description": "Menüyü son güncelleyen kullanıcı Id bilgisidir.\nId of the user who last updated the menu.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Menünün aktiflik durumunu belirtir.\nMenu active status.",
+            "nullable": true
+          },
+          "menuHeaderInfos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuHeaderInfoDto"
+            },
+            "description": "Menü içerisindeki menü başlıkları ile ilgili detay bilgileri barındırır.\nContains detail information for menu headers in the menu.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menüye ait detay bilgilerini içeren modeldir.\nModel containing menu detail information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuHeaderInfoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Menü başlığı Id bilgisidir.\nMenu header id.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Menü Id bilgisidir.\nMenu id.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Menü başlığı adını belirtir.\nMenu header name.",
+            "nullable": true
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Menü başlığının sıralama bilgisidir.\nSort priority of the menu header.",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Menü başlığının oluşturulma zamanını epoch timestamp olarak belirtir.\nMenu header creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "creatorId": {
+            "type": "integer",
+            "description": "Menü başlığını oluşturan kullanıcı Id bilgisidir.\nId of the user who created the menu header.",
+            "format": "int64"
+          },
+          "lastUpdatedAt": {
+            "type": "integer",
+            "description": "Menü başlığının son güncellenme zamanını epoch timestamp olarak belirtir.\nLast menu header update time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "lastUpdaterId": {
+            "type": "integer",
+            "description": "Menü başlığını son güncelleyen kullanıcı Id bilgisidir.\nId of the user who last updated the menu header.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Menü başlığının aktiflik durumunu belirtir.\nActive status of the menu header.",
+            "nullable": true
+          },
+          "foodMenuItemDetailsDTOs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuHeaderItemDto"
+            },
+            "description": "İlgili menü başlığı altındaki ürünleri listeler.\nLists the products under the related menu header.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menü içerisindeki bir menü başlığının detay bilgisidir.\nDetail information for a menu header in a menu."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuHeaderItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Menü başlığı-ürün eşleştirmesi ile oluşan ara tablo Id bilgisidir.\nIntermediate id created by the menu header-product relation.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Menü Id bilgisidir.\nMenu id.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Ürün Id bilgisidir.\nProduct id.",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Ürünün adı bilgisini içerir.\nProduct name.",
+            "nullable": true
+          },
+          "productDescription": {
+            "type": "string",
+            "description": "Ürünün açıklamasını içerir.\nProduct description.",
+            "nullable": true
+          },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ImageUrlDto"
+            },
+            "description": "Ürüne ait görsel URL bilgilerini içerir.\nContains image URL information for the product.",
+            "nullable": true
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Ürünün menü başlığı altındaki sıralama bilgisidir.\nSort priority of the product under the menu header.",
+            "format": "int64"
+          },
+          "defaultPrimaryPrice": {
+            "type": "number",
+            "description": "Ürünün kuruş cinsinden üstü çizili fiyatıdır. Örneğin 100.00 TL için 10000 dönebilir.\nProduct strikethrough price in pennies. For example, 100.00 TL may be returned as 10000.",
+            "format": "double"
+          },
+          "defaultPrimaryDiscountedPrice": {
+            "type": "number",
+            "description": "Ürünün satış fiyatıdır; üstü çizili fiyat ile aynı olabilir.\nProduct sale price; it can be the same as the strikethrough price.",
+            "format": "double"
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Ürün kaydının oluşturulma zamanını epoch timestamp olarak belirtir.\nProduct record creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "creatorId": {
+            "type": "integer",
+            "description": "Ürün kaydını oluşturan kullanıcı Id bilgisidir.\nId of the user who created the product record.",
+            "format": "int64"
+          },
+          "lastUpdatedAt": {
+            "type": "integer",
+            "description": "Ürün kaydının son güncellenme zamanını epoch timestamp olarak belirtir.\nLast product record update time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "lastUpdaterId": {
+            "type": "integer",
+            "description": "Ürün kaydını son güncelleyen kullanıcı Id bilgisidir.\nId of the user who last updated the product record.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Ürünün aktiflik durumunu belirtir; restorana özel detay servisinde şubedeki satışa açıklık durumunu içerir.\nProduct active status; in the restaurant-specific detail service, it indicates whether the product is available for sale in the store.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menü başlığı altındaki ürün detay bilgisidir.\nProduct detail information under a menu header."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Menü başlığı-ürün bağlantısını gerçekleştiren ara tablo Id bilgisidir.\nIntermediate id connecting the menu header and product.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Menünün Id bilgisidir.\nMenu id.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Ürünün Id bilgisidir.\nProduct id.",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Ürün adı bilgisini içerir.\nProduct name.",
+            "nullable": true
+          },
+          "defaultPrimaryPrice": {
+            "type": "integer",
+            "description": "Ürünün kuruş cinsinden üstü çizili fiyatıdır.\nProduct strikethrough price in pennies.",
+            "format": "int64"
+          },
+          "defaultPrimaryDiscountedPrice": {
+            "type": "integer",
+            "description": "Ürünün satış fiyatıdır; üstü çizili fiyat ile aynı olabilir.\nProduct sale price; it can be the same as the strikethrough price.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Ürünün zincir genelindeki aktiflik durumunu bildirir.\nProduct active status across the chain.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menü içerisindeki ürün bilgisidir.\nProduct information in a menu."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuStoreGroupDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "İlgili menüye ait Id bilgisidir.\nId of the related menu.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincir/Marka Id bilgisidir.\nChain or brand id.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Menünün ismidir.\nMenu name.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Zincire tanımlanmış menü id ve isim bilgisidir.\nMenu id and name information defined for a chain."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ObjectOptionHeaderInfoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Opsiyon başlığı-ürün arasındaki bağlantının sağlandığı ara tablo Id bilgisidir.\nIntermediate id connecting the option header and product.",
+            "format": "int64"
+          },
+          "optionHeaderDTO": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionHeaderDto"
+          },
+          "ownerId": {
+            "type": "integer",
+            "description": "İlk seviyedeki ownerId bilgisi ile aynıdır.\nSame value as the top-level ownerId.",
+            "format": "int64"
+          },
+          "isOwnerProduct": {
+            "type": "boolean",
+            "description": "Owner kaydının menüdeki ürün olup olmadığını belirtir.\nIndicates whether the owner record is a product in the menu."
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Opsiyon başlığının ürün altındaki sıralama bilgisidir.\nSort priority of the option header under the product.",
+            "format": "int64"
+          },
+          "minItemChoiceQuantity": {
+            "type": "integer",
+            "description": "İlgili opsiyon başlığı altından tek seferde seçilebilecek minimum adet bilgisidir.\nMinimum number of items that can be selected from the related option header at once.",
+            "format": "int64"
+          },
+          "maxItemChoiceQuantity": {
+            "type": "integer",
+            "description": "İlgili opsiyon başlığı altından tek seferde seçilebilecek maksimum adet bilgisidir.\nMaximum number of items that can be selected from the related option header at once.",
+            "format": "int64"
+          },
+          "isMultipleChoice": {
+            "type": "boolean",
+            "description": "Kullanıcının ilgili opsiyon başlığı altında birden fazla tercih yapıp yapamayacağını belirtir.\nIndicates whether the user can make multiple selections under the related option header."
+          },
+          "objectOptionItemInfosV2": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ObjectOptionItemInfoDto"
+            },
+            "description": "Opsiyon başlığı altında tanımlanmış opsiyonların listesini tutar.\nContains the list of option items defined under the option header.",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "description": "Opsiyon başlığı ilişkisinin aktiflik bilgisini içerir.\nActive status of the option header relation.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Ürün ile opsiyon başlığı arasındaki ilişki ve seçim kurallarını içerir.\nContains the relation and selection rules between a product and an option header."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ObjectOptionItemInfoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "İlgili opsiyonun owner product ile bağlantısını sağlayan ara tablo Id bilgisidir.\nIntermediate id connecting the option item and the owner product.",
+            "format": "int64"
+          },
+          "optionItemDTO": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionItemDto"
+          },
+          "primaryPrice": {
+            "type": "integer",
+            "description": "Kuruş cinsinden ilgili opsiyonun fiyat bilgisidir.\nPrice of the related option in pennies.",
+            "format": "int64"
+          },
+          "primaryLoyaltyPrice": {
+            "type": "integer",
+            "description": "Kuruş cinsinden ilgili opsiyonun sadakat fiyat bilgisidir.\nLoyalty price of the related option in pennies.",
+            "format": "int64"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Opsiyonun başlık altındaki sıralama bilgisidir.\nSort priority of the option under the header.",
+            "format": "int64"
+          },
+          "isExcludable": {
+            "type": "boolean",
+            "description": "İlgili opsiyonun çıkarılabilir bir malzeme olup olmadığını belirtir. True ise çıkarılabilir malzemedir.\nIndicates whether the option is a removable ingredient. True means it is removable."
+          },
+          "status": {
+            "type": "string",
+            "description": "İlgili opsiyon ilişkisinin aktiflik bilgisini içerir.\nActive status of the related option relation.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Opsiyonun owner product ile bağlantısını, fiyatını ve durumunu içerir.\nContains the option's relation to the owner product, price and status."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionHeaderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Opsiyon başlığına ait Id bilgisidir.\nOption header id.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Opsiyon başlığının bağlı olduğu menü Id bilgisidir.\nId of the menu that the option header belongs to.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Opsiyon başlığı adı bilgisini içerir.\nOption header name.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "Opsiyon başlığı açıklaması bilgisini içerir.\nOption header description.",
+            "nullable": true
+          },
+          "isInclude": {
+            "type": "boolean",
+            "description": "True ise ürünün içerisindeki malzemeleri belirten başlıktır; false ise haricen tanımlanan başlıktır.\nTrue means the header represents ingredients inside the product; false means an externally defined option header."
+          },
+          "status": {
+            "type": "string",
+            "description": "Opsiyon başlığına ait aktiflik bilgisini içerir.\nActive status of the option header.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Opsiyon başlığına ait bilgileri içerir.\nContains information for an option header."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionInfoDto": {
+        "type": "object",
+        "properties": {
+          "objectOptionHeaderInfosV2": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.ObjectOptionHeaderInfoDto"
+            },
+            "description": "İlgili OwnerId'de tanımlı opsiyon başlıklarının listesini barındırır.\nContains the list of option headers defined for the related OwnerId.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Bir ürüne ait opsiyon başlığı ve opsiyon listelerini barındıran modeldir.\nModel containing option headers and option lists for a product."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Opsiyona ait Id bilgisidir.\nOption item id.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "Opsiyonun bağlı olduğu menü Id bilgisidir.\nId of the menu that the option belongs to.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Opsiyonun adını içeren bilgidir.\nOption item name.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "Opsiyonun açıklamasını içeren bilgidir.\nOption item description.",
+            "nullable": true
+          },
+          "defaultPrimaryPrice": {
+            "type": "integer",
+            "description": "Opsiyonun kuruş cinsinden varsayılan fiyat bilgisidir.\nDefault price of the option in pennies.",
+            "format": "int64"
+          },
+          "defaultPrimaryLoyaltyPrice": {
+            "type": "integer",
+            "description": "Opsiyonun kuruş cinsinden varsayılan sadakat fiyat bilgisidir.\nDefault loyalty price of the option in pennies.",
+            "format": "int64"
+          },
+          "objectId": {
+            "type": "integer",
+            "description": "Opsiyon başka bir ürün tanımı ise diğer ürüne ait ProductId bilgisini içerir.\nIf the option represents another product, contains that product's ProductId.",
+            "format": "int64"
+          },
+          "objectType": {
+            "type": "string",
+            "description": "İlgili opsiyonun ürün mü, içerisindeki malzeme mi yoksa diğer bir opsiyon mu olduğunu belirtir. Alabileceği değerler: PRODUCT, INGREDIENT, NONE.\nIndicates whether the option is a product, an ingredient inside the product or another option type. Allowed values: PRODUCT, INGREDIENT, NONE.",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "description": "İlgili opsiyonun aktiflik bilgisini içerir.\nActive status of the related option.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Opsiyona ait kimlik, ad, açıklama, fiyat ve tip bilgilerini içerir.\nContains identity, name, description, price and type information for an option."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OwnerOptionItemDto": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "integer",
+            "description": "Bu katmanda ProductId bilgisine denk gelir; altındaki opsiyonların bu ürüne ait olduğunu belirtir.\nCorresponds to ProductId at this level and indicates that the nested options belong to this product.",
+            "format": "int64"
+          },
+          "optionsInfo": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OptionInfoDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Menüde opsiyonu bulunan bir ürüne ait opsiyon bilgilerini içerir.\nContains option information for a product that has options in the menu."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.StoreMenuDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Şube-menü eşleştirme Id bilgisidir.\nStore-menu relation id.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Şubenin Id bilgisidir.\nStore id.",
+            "format": "int64"
+          },
+          "menuId": {
+            "type": "integer",
+            "description": "İlgili şubede aktif olarak kullanılan menünün Id bilgisidir.\nId of the menu actively used by the related store.",
+            "format": "int64"
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "İlgili şubenin bağlı olduğu zincir tanımına ait Id bilgisidir.\nId of the chain definition that the related store belongs to.",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Eşleştirmenin oluşturulma zamanını epoch timestamp olarak belirtir.\nRelation creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "creatorId": {
+            "type": "integer",
+            "description": "Eşleştirmeyi oluşturan kullanıcı Id bilgisidir.\nId of the user who created the relation.",
+            "format": "int64"
+          },
+          "lastUpdatedAt": {
+            "type": "integer",
+            "description": "Eşleştirmenin son güncellenme zamanını epoch timestamp olarak belirtir.\nLast relation update time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "lastUpdaterId": {
+            "type": "integer",
+            "description": "Eşleştirmeyi son güncelleyen kullanıcı Id bilgisidir.\nId of the user who last updated the relation.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Şubeye atanmış aktif menü bilgisidir.\nActive menu information assigned to a store."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.UrlDto": {
+        "type": "object",
+        "properties": {
+          "PRODUCT_LIST": {
+            "type": "string",
+            "description": "Ürün listeleme görünümü için görsel URL bilgisidir.\nImage URL for the product list view.",
+            "nullable": true
+          },
+          "PRODUCT_DETAIL": {
+            "type": "string",
+            "description": "Ürün detay görünümü için görsel URL bilgisidir.\nImage URL for the product detail view.",
+            "nullable": true
+          },
+          "PRODUCT_HD": {
+            "type": "string",
+            "description": "Yüksek çözünürlüklü ürün görsel URL bilgisidir.\nHigh-definition product image URL.",
+            "nullable": true
+          },
+          "CART": {
+            "type": "string",
+            "description": "Sepet görünümü için görsel URL bilgisidir.\nImage URL for the cart view.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Ürün görsellerinin farklı kullanım alanlarındaki URL bilgilerini içerir.\nContains product image URLs for different usage areas."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV2Dto": {
+        "type": "object",
+        "properties": {
+          "reasonId": {
+            "type": "integer",
+            "description": "V2/UpdateOrderStatus ve V2/CancelOrder metotlarında cancelReasonId alanına karşılık gelen iptal sebebi Id bilgisidir.\nCancellation reason id that maps to the cancelReasonId field in V2/UpdateOrderStatus and V2/CancelOrder.",
+            "format": "int64"
+          },
+          "description": {
+            "type": "string",
+            "description": "İlgili iptal sebebinin açıklamasını içerir.\nDescription of the related cancellation reason.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "V2 iptal sebebi bilgisidir.\nV2 cancellation reason information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV3Dto": {
+        "type": "object",
+        "properties": {
+          "reasonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "displayKey": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CourierDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Migros Yemek Teslimatı kuryesinin Id bilgisidir.\nId of the Migros Yemek Delivery courier.",
+            "format": "int64",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "description": "Teslimatı yapacak kuryenin adıdır.\nName of the courier who will deliver the order.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Migros Yemek Teslimatı kuryesine ait bilgidir.\nInformation for a Migros Yemek Delivery courier."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.DeliveryLocationDto": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "description": "Konumun enlem bilgisidir.\nLatitude of the location.",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Konumun boylam bilgisidir.\nLongitude of the location.",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Siparişin teslim edileceği adresin konum bilgisidir.\nLocation information of the order delivery address."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.OrderApprovalDto": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "integer",
+            "description": "Siparişin oluşturulma zamanı epoch timestamp bilgisidir.\nOrder creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "expireAt": {
+            "type": "integer",
+            "description": "Onaylanmaması durumunda otomatik iptal zamanını epoch timestamp olarak içerir.\nAutomatic cancellation time as an epoch timestamp if the order is not approved.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Siparişin oluşturulma ve otomatik iptal zaman bilgilerini içerir.\nContains order creation and automatic cancellation time information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.PhoneNumberWithCodeDto": {
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "type": "string",
+            "description": "Müşteriye ait telefon numarası bilgisidir.\nCustomer phone number.",
+            "nullable": true
+          },
+          "pinCode": {
+            "type": "string",
+            "description": "Telefon doğrulama PIN kodu bilgisidir.\nPhone verification PIN code.",
+            "nullable": true
+          },
+          "expireAt": {
+            "type": "integer",
+            "description": "PIN kodu geçerlilik bitiş zamanı epoch timestamp bilgisidir.\nPIN code expiration time as an epoch timestamp.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Telefon numarası ve doğrulama kodu bilgilerini içerir.\nContains phone number and verification code information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Sipariş Id bilgisidir; aynı zamanda sipariş numarası olarak kullanılır.\nOrder id; also used as the order number.",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "description": "Siparişi veren müşterinin Id bilgisidir.\nId of the customer who placed the order.",
+            "format": "int64"
+          },
+          "storeName": {
+            "type": "string",
+            "description": "Siparişin geldiği şube adı bilgisidir.\nName of the store that received the order.",
+            "nullable": true
+          },
+          "storeGroupName": {
+            "type": "string",
+            "description": "Siparişin geldiği şubenin zincir adı bilgisidir.\nChain name of the store that received the order.",
+            "nullable": true
+          },
+          "phoneNumber": {
+            "type": "string",
+            "description": "Siparişi veren müşteriye ait telefon bilgisidir.\nPhone number of the customer who placed the order.",
+            "nullable": true
+          },
+          "phoneNumberWithCode": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.PhoneNumberWithCodeDto"
+          },
+          "description": {
+            "type": "string",
+            "description": "Sipariş içeriğine ait özet başlık bilgisidir.\nSummary title of the order content.",
+            "nullable": true
+          },
+          "totalPrice": {
+            "type": "integer",
+            "description": "Siparişin kuruş cinsinden toplam fiyat bilgisidir.\nTotal order price in pennies.",
+            "format": "int64"
+          },
+          "totalPriceText": {
+            "type": "string",
+            "description": "Siparişin TL cinsinden toplam fiyat bilgisidir.\nTotal order price text in TL.",
+            "nullable": true
+          },
+          "restaurantDiscountedPrice": {
+            "type": "integer",
+            "description": "Restoran indirimi sonrasındaki kuruş cinsinden toplam indirimli fiyat bilgisidir.\nTotal discounted price in pennies after restaurant discounts.",
+            "format": "int64"
+          },
+          "restaurantDiscountedPriceText": {
+            "type": "string",
+            "description": "Restoran indirimi sonrasındaki TL cinsinden toplam indirimli fiyat bilgisidir.\nTotal discounted price text in TL after restaurant discounts.",
+            "nullable": true
+          },
+          "migrosDiscountedPrice": {
+            "type": "integer",
+            "description": "Migros Yemek indirimi sonrasındaki kuruş cinsinden toplam indirimli fiyat bilgisidir.\nTotal discounted price in pennies after Migros Yemek discounts.",
+            "format": "int64",
+            "readOnly": true
+          },
+          "migrosDiscountedPriceText": {
+            "type": "string",
+            "description": "Migros Yemek indirimi sonrasındaki TL cinsinden toplam indirimli fiyat bilgisidir.\nTotal discounted price text in TL after Migros Yemek discounts.",
+            "nullable": true,
+            "readOnly": true
+          },
+          "discountedPrice": {
+            "type": "integer",
+            "description": "İndirimler sonrasındaki kuruş cinsinden nihai toplam fiyat bilgisidir.\nFinal total discounted price in pennies after discounts.",
+            "format": "int64",
+            "readOnly": true
+          },
+          "discountedPriceText": {
+            "type": "string",
+            "description": "İndirimler sonrasındaki TL cinsinden nihai toplam fiyat bilgisidir.\nFinal total discounted price text in TL after discounts.",
+            "nullable": true,
+            "readOnly": true
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderItemDto"
+            },
+            "description": "Sipariş içerisindeki ürünlerin listesidir.\nList of products in the order.",
+            "nullable": true
+          },
+          "contactlessDelivery": {
+            "type": "boolean",
+            "description": "True ise \"Temassız Teslimat İstiyorum\" bilgisini temsil eder.\nTrue represents \"I want contactless delivery\"."
+          },
+          "ringDoorbell": {
+            "type": "boolean",
+            "description": "False ise \"Lütfen Zili Çalmayınız\" bilgisini temsil eder.\nFalse represents \"Please do not ring the doorbell\"."
+          },
+          "saveGreen": {
+            "type": "boolean",
+            "description": "True ise \"Plastik çatal bıçak istemiyorum\" bilgisini temsil eder.\nTrue represents \"I do not want plastic cutlery\"."
+          },
+          "orderNote": {
+            "type": "string",
+            "description": "Kullanıcının sipariş özelindeki not bilgisidir.\nCustomer note specific to the order.",
+            "nullable": true
+          },
+          "customerFullName": {
+            "type": "string",
+            "description": "Müşterinin ad-soyad bilgisidir; boş gelebilir.\nCustomer full name; it can be empty.",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "description": "Siparişin teslim edileceği adres bilgisidir.\nDelivery address of the order.",
+            "nullable": true
+          },
+          "addressDirection": {
+            "type": "string",
+            "description": "Adres tarifi bilgisidir.\nAddress direction information.",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Siparişin oluşturulma zamanını epoch timestamp olarak içerir.\nOrder creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "Siparişin durum bilgisidir.\nOrder status.",
+            "nullable": true
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "Siparişin iptal edilen veya reddedilmiş bir sipariş olup olmadığını belirtir.\nIndicates whether the order is canceled or rejected."
+          },
+          "cancelReason": {
+            "type": "string",
+            "description": "Sipariş iptal edilmiş ise, iptal sebebini içerir.\nOrder cancellation reason if the order is canceled.",
+            "nullable": true
+          },
+          "cancelReasonId": {
+            "type": "integer",
+            "description": "Sipariş iptal edilmiş ise, iptal sebebinin Id bilgisini içerir.\nOrder cancellation reason id if the order is canceled.",
+            "format": "int64",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "integer",
+            "description": "Sipariş iptal edilmiş ise, iptal tarihini epoch timestamp olarak içerir.\nOrder cancellation time as an epoch timestamp.",
+            "format": "int64",
+            "nullable": true
+          },
+          "paymentType": {
+            "type": "string",
+            "description": "Siparişin hangi ödeme yöntemi ile alındığı bilgisidir.\nPayment method used for the order.",
+            "nullable": true
+          },
+          "paymentTypeDescription": {
+            "type": "string",
+            "description": "İlgili ödeme yönteminin açıklamasıdır.\nDescription of the related payment method.",
+            "nullable": true
+          },
+          "orderApproval": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.OrderApprovalDto"
+          },
+          "deliveryLocation": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.DeliveryLocationDto"
+          },
+          "deliveryProvider": {
+            "type": "string",
+            "description": "Teslimatın kim tarafından yapılacağını belirtir. RESTAURANT veya MIGROS olabilir.\nIndicates who will deliver the order. Can be RESTAURANT or MIGROS.",
+            "nullable": true
+          },
+          "courierName": {
+            "type": "string",
+            "description": "Migros teslimatında kurye atanmışsa kuryenin ad-soyad bilgisidir.\nCourier full name when a courier is assigned for Migros delivery.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sipariş detay bilgisidir.\nOrder detail information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Sipariş bilgisi ile ürün bilgisinin bağlantısını sağlayan ara tablo Id bilgisidir.\nIntermediate id connecting the order and product.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "İlgili ürünün Id bilgisidir.\nId of the related product.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Ürün adı bilgisidir.\nProduct name.",
+            "nullable": true
+          },
+          "price": {
+            "type": "integer",
+            "description": "Ürünün kuruş cinsinden fiyat bilgisidir; amount alanı ile çarpılmış tutardır.\nProduct price in pennies; multiplied by the amount value.",
+            "format": "int64"
+          },
+          "priceText": {
+            "type": "string",
+            "description": "Ürünün TL cinsinden fiyat bilgisidir; amount alanı ile çarpılmış tutardır.\nProduct price text in TL; multiplied by the amount value.",
+            "nullable": true
+          },
+          "amount": {
+            "type": "integer",
+            "description": "İlgili ürünün adet miktarı bilgisidir.\nQuantity of the related product.",
+            "format": "int64"
+          },
+          "note": {
+            "type": "string",
+            "description": "İlgili ürüne özel not bilgisidir.\nNote specific to the related product.",
+            "nullable": true
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderOptionDto"
+            },
+            "description": "Ürünün alt opsiyonlarını, çıkarılabilir malzemelerini ve ek ürün özelliklerini içerir.\nContains sub-options, removable ingredients and add-on product properties of the product.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sipariş içerisindeki ürün bilgisidir.\nProduct information in an order."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderOptionDto": {
+        "type": "object",
+        "properties": {
+          "headerName": {
+            "type": "string",
+            "description": "İlgili opsiyonun başlık adıdır.\nHeader name of the related option.",
+            "nullable": true
+          },
+          "itemNames": {
+            "type": "string",
+            "description": "Opsiyonun adıdır.\nOption item name.",
+            "nullable": true
+          },
+          "objectOptionHeaderPriority": {
+            "type": "integer",
+            "description": "Opsiyon başlığı ilişkisinin sıralama bilgisidir.\nSort priority of the option header relation.",
+            "format": "int64"
+          },
+          "objectOptionItemPriority": {
+            "type": "integer",
+            "description": "Opsiyon item ilişkisinin sıralama bilgisidir.\nSort priority of the option item relation.",
+            "format": "int64"
+          },
+          "objectOptionItemId": {
+            "type": "integer",
+            "description": "Opsiyonun opsiyon başlığı ile ilişkisinin sağlandığı ara tablo Id bilgisidir.\nIntermediate id connecting the option item and option header.",
+            "format": "int64"
+          },
+          "optionItemId": {
+            "type": "integer",
+            "description": "Opsiyona ait Id bilgisidir.\nOption item id.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Opsiyon menüde tanımlı bir ürün ise ürün Id bilgisidir.\nProduct id when the option represents a product defined in the menu.",
+            "format": "int64"
+          },
+          "parentObjectOptionItemId": {
+            "type": "integer",
+            "description": "Parent-child opsiyonlarda üst opsiyon ara tablo Id bilgisidir.\nParent option relation id for parent-child options.",
+            "format": "int64"
+          },
+          "primaryDiscountedPrice": {
+            "type": "integer",
+            "description": "Opsiyonun kuruş cinsinden satış fiyatıdır.\nOption sale price in pennies.",
+            "format": "int64"
+          },
+          "primaryPrice": {
+            "type": "integer",
+            "description": "Opsiyonun kuruş cinsinden üstü çizili fiyatıdır.\nOption strikethrough price in pennies.",
+            "format": "int64"
+          },
+          "primaryDiscountedPriceText": {
+            "type": "string",
+            "description": "Opsiyonun TL cinsinden satış fiyatıdır.\nOption sale price text in TL.",
+            "nullable": true
+          },
+          "primaryPriceText": {
+            "type": "string",
+            "description": "Opsiyonun TL cinsinden fiyat bilgisidir; quantity ile çarpılmış tutardır.\nOption price text in TL; multiplied by quantity.",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Opsiyonun adet miktarıdır.\nOption quantity.",
+            "format": "int64"
+          },
+          "excluded": {
+            "type": "boolean",
+            "description": "True ise çıkarılacak malzeme bilgisidir; false ise diğer opsiyon türlerindendir.\nTrue means a removable ingredient; false means another option type."
+          },
+          "subOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderSubOptionDto"
+            },
+            "description": "İlgili opsiyonun alt opsiyonlarını içerir.\nContains sub-options of the related option.",
+            "nullable": true
+          },
+          "optionType": {
+            "type": "string",
+            "description": "Opsiyon tipidir. PRODUCT, INGREDIENT veya NONE olabilir.\nOption type. Can be PRODUCT, INGREDIENT or NONE.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sipariş ürününe ait opsiyon bilgisidir.\nOption information for an order product."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderSubOptionDto": {
+        "type": "object",
+        "properties": {
+          "headerName": {
+            "type": "string",
+            "description": "İlgili alt opsiyonun başlık adıdır.\nHeader name of the related sub-option.",
+            "nullable": true
+          },
+          "itemNames": {
+            "type": "string",
+            "description": "Alt opsiyonun adıdır.\nSub-option item name.",
+            "nullable": true
+          },
+          "objectOptionHeaderPriority": {
+            "type": "integer",
+            "description": "Alt opsiyon başlığı ilişkisinin sıralama bilgisidir.\nSort priority of the sub-option header relation.",
+            "format": "int64"
+          },
+          "objectOptionItemPriority": {
+            "type": "integer",
+            "description": "Alt opsiyon item ilişkisinin sıralama bilgisidir.\nSort priority of the sub-option item relation.",
+            "format": "int64"
+          },
+          "objectOptionItemId": {
+            "type": "integer",
+            "description": "Alt opsiyonun opsiyon başlığı ile ilişkisinin sağlandığı ara tablo Id bilgisidir.\nIntermediate id connecting the sub-option item and option header.",
+            "format": "int64"
+          },
+          "optionItemId": {
+            "type": "integer",
+            "description": "Alt opsiyona ait Id bilgisidir.\nSub-option item id.",
+            "format": "int64"
+          },
+          "productId": {
+            "type": "integer",
+            "description": "Alt opsiyon menüde tanımlı bir ürün ise ürün Id bilgisidir.\nProduct id when the sub-option represents a product defined in the menu.",
+            "format": "int64"
+          },
+          "parentObjectOptionItemId": {
+            "type": "integer",
+            "description": "Parent-child opsiyonlarda üst opsiyon ara tablo Id bilgisidir.\nParent option relation id for parent-child options.",
+            "format": "int64"
+          },
+          "primaryDiscountedPrice": {
+            "type": "integer",
+            "description": "Alt opsiyonun kuruş cinsinden satış fiyatıdır.\nSub-option sale price in pennies.",
+            "format": "int64"
+          },
+          "primaryPrice": {
+            "type": "integer",
+            "description": "Alt opsiyonun kuruş cinsinden üstü çizili fiyatıdır.\nSub-option strikethrough price in pennies.",
+            "format": "int64"
+          },
+          "primaryDiscountedPriceText": {
+            "type": "string",
+            "description": "Alt opsiyonun TL cinsinden satış fiyatıdır.\nSub-option sale price text in TL.",
+            "nullable": true
+          },
+          "primaryPriceText": {
+            "type": "string",
+            "description": "Alt opsiyonun TL cinsinden fiyat bilgisidir; quantity ile çarpılmış tutardır.\nSub-option price text in TL; multiplied by quantity.",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Alt opsiyonun adet miktarıdır.\nSub-option quantity.",
+            "format": "int64"
+          },
+          "excluded": {
+            "type": "boolean",
+            "description": "True ise çıkarılacak malzeme bilgisidir; false ise diğer opsiyon türlerindendir.\nTrue means a removable ingredient; false means another option type."
+          },
+          "subOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderSubOptionDto"
+            },
+            "description": "Daha alt seviyedeki opsiyonları içerir.\nContains deeper nested sub-options.",
+            "nullable": true
+          },
+          "optionType": {
+            "type": "string",
+            "description": "Opsiyon tipidir. PRODUCT, INGREDIENT veya NONE olabilir.\nOption type. Can be PRODUCT, INGREDIENT or NONE.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sipariş ürün opsiyonunun alt opsiyon bilgisidir.\nSub-option information for an order product option."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.ResponseModels.SummarizedOrderResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Sipariş Id bilgisidir.\nOrder id.",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "Sipariş durumunu getirir. Örnek değerler: NEW_PENDING, COLLECTING, COLLECTION_APPROVED, IN_DELIVERY, DELIVERED, CANCELLED.\nOrder status. Example values: NEW_PENDING, COLLECTING, COLLECTION_APPROVED, IN_DELIVERY, DELIVERED, CANCELLED.",
+            "nullable": true
+          },
+          "isCancelled": {
+            "type": "boolean",
+            "description": "Siparişin iptal edilmiş olup olmadığını belirtir.\nIndicates whether the order is canceled."
+          },
+          "deliveryProvider": {
+            "type": "string",
+            "description": "Teslimatı kimin yapacağını belirtir. MIGROS ise Migros kuryesi, RESTAURANT ise restoran kuryesi teslim eder.\nIndicates who will deliver the order. MIGROS means Migros courier, RESTAURANT means restaurant courier.",
+            "nullable": true
+          },
+          "courier": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CourierDto"
+          },
+          "courierAssigned": {
+            "type": "boolean",
+            "description": "Teslimat tipi MIGROS ise kuryenin atanıp atanmadığı bilgisini içerir.\nIf delivery type is MIGROS, indicates whether a courier has been assigned."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Siparişin durum, teslimat ve kurye özet bilgisidir.\nSummary information for order status, delivery and courier."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.Dtos.PaymentTypeDto": {
+        "type": "object",
+        "properties": {
+          "hashedNameId": {
+            "type": "integer",
+            "description": "Ödeme yönteminin enum karşılığı olan id bilgisidir. Webhook modelinde paymentType.hashedNameId alanına karşılık gelir.\nEnum id of the payment method. It corresponds to paymentType.hashedNameId in the webhook model.",
+            "format": "int32",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string",
+            "description": "Ödeme yönteminin enum tipindeki string karşılığıdır. Sipariş verilerinde paymentType alanına, webhook modelinde paymentType.name alanına karşılık gelir.\nString enum value of the payment method. It corresponds to paymentType in order data and paymentType.name in the webhook model.",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "description": "Ödeme yönteminin başlık bilgisidir.\nTitle of the payment method.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "Ödeme bilgisinin açıklama bilgisidir.\nDescription of the payment information.",
+            "nullable": true
+          },
+          "status": {
+            "type": "boolean",
+            "description": "İlgili ödeme yönteminin istek atılan şubedeki aktiflik durumunu belirtir. True ise ödeme yöntemi ilgili restoranda aktiftir.\nIndicates whether the payment method is active in the requested store. If true, the payment method is active in the related restaurant."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Ödeme yöntemi bilgisi ve ilgili şubedeki aktiflik durumudur.\nPayment method information and its active status in the related store."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.ResponseModels.GetPaymentMethodsResponseDto": {
+        "type": "object",
+        "properties": {
+          "onlinePayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.Dtos.PaymentTypeDto"
+            },
+            "description": "Online ödeme yöntemleri bilgilerini içeren listedir.\nList containing online payment method information.",
+            "nullable": true
+          },
+          "onDeliveryPayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.Dtos.PaymentTypeDto"
+            },
+            "description": "Kapıda ödeme yöntemlerinin listesini belirtir. İçerik olarak onlinePayments ile aynı modele sahiptir.\nList of on-delivery payment methods. It has the same item model as onlinePayments.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Ödeme tiplerini online ve kapıda olarak iki ayrı listede dönen master modeldir.\nMaster model that returns payment types in two separate lists: online and on-delivery."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Receipt.Models.Dtos.OrderReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Yüklenen fatura/fiş bilgisine ait Id bilgisidir.\nId of the uploaded receipt/invoice information.",
+            "format": "int64"
+          },
+          "orderId": {
+            "type": "integer",
+            "description": "Sipariş Id bilgisidir.\nOrder id.",
+            "format": "int64"
+          },
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string",
+            "description": "Yüklenen fatura/fiş görseline ait link bilgisini içerir.\nContains the link of the uploaded receipt/invoice image.",
+            "nullable": true
+          },
+          "receiptDate": {
+            "type": "integer",
+            "description": "Fatura/Fiş görseline ait fiş kesilme tarihi bilgisini içerir. Epoch timestamp formatındadır.\nContains the receipt/invoice issue date for the image. It is in epoch timestamp format.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Sorgulanan orderId'lere ait fatura/fiş görseli bilgisidir.\nReceipt/invoice image information for queried order ids."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Restoran-şube id bilgisidir.\nRestaurant-store id.",
+            "format": "int64"
+          },
+          "cityId": {
+            "type": "integer",
+            "description": "Restoranın bulunduğu şehre ait id bilgisidir.\nId of the city where the restaurant is located.",
+            "format": "int64"
+          },
+          "warehouseId": {
+            "type": "integer",
+            "description": "Restorana ait iç servislerde kullanılan id bilgisidir. RestaurantId bilgisinin son 6 rakamına eşittir.\nInternal service id of the restaurant. It equals the last 6 digits of RestaurantId.",
+            "format": "int64",
+            "readOnly": true
+          },
+          "storeGroupId": {
+            "type": "integer",
+            "description": "Zincire ait id bilgisidir.\nId of the chain.",
+            "format": "int64"
+          },
+          "prepareDuration": {
+            "type": "integer",
+            "description": "Restorana ait genel sipariş hazırlama süresi bilgisidir.\nGeneral order preparation duration of the restaurant.",
+            "format": "int64"
+          },
+          "embeddedCuisine": {
+            "type": "string",
+            "description": "Restoranın hizmet verdiği mutfak bilgilerini içerir.\nContains the cuisine information served by the restaurant.",
+            "nullable": true
+          },
+          "inWorkingHours": {
+            "type": "boolean",
+            "description": "Restoranın servis isteğinin yapıldığı saatte çalışma saatleri içerisinde olup olmadığını belirtir.\nIndicates whether the restaurant is within working hours at the time of the service request."
+          },
+          "storeName": {
+            "type": "string",
+            "description": "Restoran-şube adı bilgisidir.\nRestaurant-store name.",
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Restoranın satışa açık ya da kapalı olduğu bilgisidir.\nIndicates whether the restaurant is open or closed for sales."
+          },
+          "showActivateButton": {
+            "type": "boolean",
+            "description": "Restoranı aktifleştirme butonunun gösterilip gösterilmeyeceğini belirten teknik bilgidir.\nTechnical information indicating whether the activate button should be shown for the restaurant."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoran-şube bilgilerini içeren modeldir.\nModel containing restaurant-store information."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreGroupDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Api key'in bağlı olduğu restoranın zincir id bilgisidir.\nChain id of the restaurant linked to the api key.",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "description": "Zincir adı bilgisini içerir.\nContains the chain name.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "Zincire ait açıklama bilgisidir.\nDescription of the chain.",
+            "nullable": true
+          },
+          "logoPath": {
+            "type": "string",
+            "description": "Zincir logosunun url bilgisini içerir.\nContains the URL of the chain logo.",
+            "nullable": true
+          },
+          "coverPhotoPath": {
+            "type": "string",
+            "description": "Zincirin header fotoğrafına ait link bilgisini içerir.\nContains the link of the chain header photo.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Api key'e bağlı zincir restoran (marka) bilgilerini içeren modeldir.\nModel containing chain restaurant (brand) information linked to the api key."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.ResponseModels.GetStoreViewStatusResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Restoranın durum bilgisidir. OPEN satışa açık, TEMPORARY_CLOSE geçici kapalı, STORE_DRAFT tanımı tamamlanmamış, STORE_PASSIVE pasif durum anlamına gelir.\nRestaurant status. OPEN means open for sales, TEMPORARY_CLOSE means temporarily closed, STORE_DRAFT means setup is not completed, STORE_PASSIVE means passive.",
+            "nullable": true
+          },
+          "openingTime": {
+            "type": "integer",
+            "description": "Restoran geçici olarak kapatılmış ise açılacağı tarih epoch timestamp olarak gelir; geçici kapatma yoksa null gelir.\nIf the restaurant is temporarily closed, the opening date is returned as an epoch timestamp; if there is no temporary closure, this is null.",
+            "format": "int64",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Restoranın satışa açık olup olmadığı ve varsa açılış zamanı bilgisini içeren modeldir.\nModel containing whether the restaurant is open for sales and the opening time if available."
+      },
+      "gourmet.Infrastructure.Adapters.ChefIntegration.Services.WorkingHours.Models.Dtos.WorkingHoursDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "description": "Restoran Id bilgisidir.\nRestaurant id.",
+            "format": "int64"
+          },
+          "startDay": {
+            "type": "string",
+            "description": "İlgili tarihin başlangıç gününü enum olarak içerir. Gelebilecek değerler: PAZARTESİ, SALI, ÇARŞAMBA, PERŞEMBE, CUMA, CUMARTESİ, PAZAR.\nContains the start day as an enum value. Possible values: PAZARTESİ, SALI, ÇARŞAMBA, PERŞEMBE, CUMA, CUMARTESİ, PAZAR.",
+            "nullable": true
+          },
+          "startHour": {
+            "type": "string",
+            "description": "Çalışmanın başlayacağı saati belirtir; string olarak buçuklu saatler gelebilir.\nIndicates the working start time; half-hour values can be returned as a string.",
+            "nullable": true
+          },
+          "endHour": {
+            "type": "string",
+            "description": "Çalışmanın biteceği saati belirtir; string olarak buçuklu saatler gelebilir.\nIndicates the working end time; half-hour values can be returned as a string.",
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean",
+            "description": "İlgili çalışma gününde restoranın açık mı kapalı mı olacağı bilgisini içerir.\nContains whether the restaurant is open or closed on the related working day."
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Çalışma saati kaydının oluşturulma zamanını epoch timestamp olarak belirtir.\nWorking-hours record creation time as an epoch timestamp.",
+            "format": "int64"
+          },
+          "lastUpdatedAt": {
+            "type": "integer",
+            "description": "Çalışma saati kaydının son güncellenme zamanını epoch timestamp olarak belirtir.\nWorking-hours record last update time as an epoch timestamp.",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Gün bazında çalışma saati bilgisidir.\nWorking-hours information by day."
+      },
+      "gourmet.models.ResponseTypes.ErrorMessage": {
+        "type": "object",
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "description": "Hata kodu bilgisidir.\nError code.",
+            "nullable": true
+          },
+          "errorTitle": {
+            "type": "string",
+            "description": "Hata başlığı bilgisidir.\nError title.",
+            "nullable": true
+          },
+          "errorDetail": {
+            "type": "string",
+            "description": "Hata detay bilgisidir.\nError detail.",
+            "nullable": true
+          },
+          "isSystemError": {
+            "type": "boolean",
+            "description": "Hatanın sistem kaynaklı olup olmadığını belirtir.\nIndicates whether the error is system-related."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Başarısız response için hata detay bilgisidir.\nError detail information for a failed response."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Api.Application.Features.Mapping.Dtos.MappingDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Api.Application.Features.Mapping.Dtos.MappingDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Hexapolygon.Models.Dtos.HexapolygonDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Hexapolygon.Models.Dtos.HexapolygonDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuItemDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuItemDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuStoreGroupDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuStoreGroupDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OwnerOptionItemDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.OwnerOptionItemDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.StoreMenuDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.StoreMenuDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV2Dto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV2Dto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV3Dto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.CancelReasonV3Dto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderDetailDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.Dtos.StoreOrderDetailDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Receipt.Models.Dtos.OrderReceiptDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Receipt.Models.Dtos.OrderReceiptDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreGroupDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.Dtos.StoreGroupDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[System.Collections.Generic.List`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.WorkingHours.Models.Dtos.WorkingHoursDto]]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.WorkingHours.Models.Dtos.WorkingHoursDto"
+            },
+            "description": "Response payload bilgisidir.\nResponse payload.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[gourmet.Api.Application.Features.Store.Dtos.StoreDetailDto]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/gourmet.Api.Application.Features.Store.Dtos.StoreDetailDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuDetailsDto]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Menu.Models.Dtos.MenuDetailsDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.ResponseModels.SummarizedOrderResponseDto]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Order.Models.ResponseModels.SummarizedOrderResponseDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.ResponseModels.GetPaymentMethodsResponseDto]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.PaymentMethods.Models.ResponseModels.GetPaymentMethodsResponseDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IDataResult`1[gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.ResponseModels.GetStoreViewStatusResponseDto]": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/gourmet.Infrastructure.Adapters.ChefIntegration.Services.Store.Models.ResponseModels.GetStoreViewStatusResponseDto"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Veri dönen API response modelidir.\nAPI response contract that returns data."
+      },
+      "gourmet.models.ResponseTypes.IResult": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "True ise işlem başarılıdır; false ise işlem başarısızdır.\nTrue means the operation succeeded; false means it failed."
+          },
+          "errorMessage": {
+            "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ErrorMessage"
+          },
+          "validatonErrorMessages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/gourmet.models.ResponseTypes.ValidationMessage"
+            },
+            "description": "Validasyon hatalarını içerir. Alan adı mevcut model gereği validatonErrorMessages olarak korunmuştur.\nContains validation errors. The property name is kept as validatonErrorMessages because of the existing contract.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "İşlem sonucu response modeldir.\nOperation result response contract."
+      },
+      "gourmet.models.ResponseTypes.ValidationMessage": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Validasyon hatasının ait olduğu alan bilgisidir.\nField related to the validation error.",
+            "nullable": true
+          },
+          "cause": {
+            "type": "string",
+            "description": "Validasyon hatasının sebebidir.\nCause of the validation error.",
+            "nullable": true
+          },
+          "errorDetail": {
+            "type": "string",
+            "description": "Validasyon hatasının detay açıklamasıdır.\nDetailed description of the validation error.",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "Validasyon hatası detay bilgisidir.\nValidation error detail information."
+      }
+    },
+    "securitySchemes": {
+      "XApiKey": {
+        "type": "apiKey",
+        "description": "XApiKey <YOUR RESTAURANT API KEY>",
+        "name": "XApiKey",
+        "in": "header"
+      }
+    }
+  },
+  "security": [
+    {
+      "XApiKey": [ ]
+    }
+  ],
+  "tags": [
+    {
+      "name": "Mapping"
+    },
+    {
+      "name": "Menu"
+    },
+    {
+      "name": "OptionItem"
+    },
+    {
+      "name": "Order"
+    },
+    {
+      "name": "PaymentMethod"
+    },
+    {
+      "name": "Receipt"
+    },
+    {
+      "name": "Store"
+    },
+    {
+      "name": "StoreArea"
+    },
+    {
+      "name": "WorkingHour"
+    }
+  ]
+}

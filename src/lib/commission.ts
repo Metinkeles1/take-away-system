@@ -13,6 +13,7 @@ export const COMMISSION_RATES: Record<OrderSource, number> = {
   trendyol: 0.18,
   getir: 0.16,
   yemeksepeti: 0.16,
+  migros: 0, // oran henüz bilinmiyor (Migros siparişleri Order koleksiyonunda değil)
 };
 
 // Yemek kartı/kod ödemelerinde sağlayıcı ek kesintisi (ör. çok-kart %10).
