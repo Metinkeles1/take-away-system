@@ -713,6 +713,70 @@ async function ysDaySummary(
   return { summary: s, byMethod };
 }
 
+// ─── Kapatılmış günde Yemeksepeti'yi tazele ──────────────────────────────────
+// Gün 23:59'da (cron) donduruluyor; Yemeksepeti ise kesintiyi teslimden saatler
+// sonra kesinleştirir. Dondurulan Yemeksepeti rakamı bu yüzden hep tahmini
+// kalırdı. YemeksepetiOrder kalıcı ve sonradan kesinleşir → kapatılmış gün
+// okunurken Yemeksepeti kısmı (ve onun toplamlara katkısı) her seferinde
+// güncel kayıtlardan yeniden hesaplanır. Yemeksepeti'siz eski snapshot'a da eklenir.
+type YsDay = NonNullable<Awaited<ReturnType<typeof ysDaySummary>>>;
+
+function ysMethodsMap(ys: EndOfDayYemeksepeti | null | undefined): Map<PaymentKey, { count: number; amount: number }> {
+  const m = new Map<PaymentKey, { count: number; amount: number }>();
+  for (const x of ys?.methods ?? []) m.set(x.key as PaymentKey, { count: x.count, amount: x.paid });
+  return m;
+}
+
+function applyYs(
+  r: EndOfDayReport,
+  ys: EndOfDayYemeksepeti,
+  byMethod: Map<PaymentKey, { count: number; amount: number }>,
+  sign: 1 | -1,
+) {
+  r.packageCount += sign * ys.orderCount;
+  r.totalRevenue += sign * ys.customerPaid;
+  r.cancelledCount += sign * ys.cancelledCount;
+  r.paidAmount += sign * ys.customerPaid;
+  const src = r.sourceBreakdown.find((x) => x.key === "yemeksepeti");
+  if (src) {
+    src.count += sign * ys.orderCount;
+    src.amount += sign * ys.customerPaid;
+  } else if (sign > 0 && ys.orderCount > 0) {
+    r.sourceBreakdown.push({ key: "yemeksepeti", count: ys.orderCount, amount: ys.customerPaid });
+  }
+  for (const [key, v] of byMethod) {
+    const row = r.paymentBreakdown.find((x) => x.key === key);
+    if (row) {
+      row.count += sign * v.count;
+      row.amount += sign * v.amount;
+    } else if (sign > 0) {
+      r.paymentBreakdown.push({ key, count: v.count, amount: v.amount });
+    }
+  }
+}
+
+async function withLiveYemeksepeti(report: EndOfDayReport): Promise<EndOfDayReport> {
+  const { start, end } = resolveDayRange(report.date);
+  let fresh: YsDay | null;
+  try {
+    fresh = await ysDaySummary(start, end);
+  } catch (err) {
+    console.warn("[gün sonu yemeksepeti tazele]", err);
+    return report; // okunamadı → dondurulmuş hali göster
+  }
+  const r: EndOfDayReport = structuredClone(report);
+  const old = r.yemeksepeti;
+  // Eski kayıtta ödeme türü dökümü yoksa ödeme kırılımından çıkarılamaz;
+  // toplamlar (adet/ciro) yine düzeltilir.
+  if (old) applyYs(r, old, ysMethodsMap(old), -1);
+  if (fresh) applyYs(r, fresh.summary, fresh.byMethod, 1);
+  r.yemeksepeti = fresh?.summary ?? null;
+  r.sourceBreakdown = r.sourceBreakdown.filter((x) => x.count > 0).sort((a, b) => b.count - a.count);
+  r.paymentBreakdown = r.paymentBreakdown.filter((x) => x.count > 0).sort((a, b) => b.amount - a.amount);
+  r.avgBasket = r.packageCount > 0 ? r.totalRevenue / r.packageCount : 0;
+  return r;
+}
+
 // ─── Günün sipariş listesi (kendi + Trendyol) ───────────────────────────────────
 // Gün sonu sayfasının "Siparişler" ve "Kuryeler" sekmeleri + grafikler bunu okur.
 // Trendyol satırları kalıcı arşivden (TrendyolOrder) gelir: kurye, yemek kartı
@@ -1178,7 +1242,7 @@ export async function getEndOfDaySnapshot(dateStr: string): Promise<EndOfDayResu
   const snap = await EndOfDaySnapshotModel.findOne({ date: dateStr }).lean<SnapshotLean>();
   if (!snap) return null;
   return {
-    report: snap.report,
+    report: await withLiveYemeksepeti(snap.report),
     closed: true,
     closedAt: snap.closedAt?.toISOString() ?? null,
     source: snap.source ?? null,
@@ -1205,7 +1269,7 @@ export async function getEndOfDay(dateStr?: string): Promise<EndOfDayResult> {
     const snap = await EndOfDaySnapshotModel.findOne({ date: iso }).lean<SnapshotLean>();
     if (snap) {
       return {
-        report: snap.report,
+        report: await withLiveYemeksepeti(snap.report),
         closed: true,
         closedAt: snap.closedAt?.toISOString() ?? null,
         source: snap.source ?? null,
