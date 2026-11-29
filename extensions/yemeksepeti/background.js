@@ -200,8 +200,8 @@ async function bgGql(req) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "ys-billing-jobs") {
     api("/api/yemeksepeti/billing", { method: "GET" })
-      .then((json) => sendResponse({ orderIds: json?.orderIds ?? [] }))
-      .catch(() => sendResponse({ orderIds: [] }));
+      .then((json) => sendResponse({ orderIds: json?.orderIds ?? [], jobs: json?.jobs ?? [] }))
+      .catch(() => sendResponse({ orderIds: [], jobs: [] }));
     return true;
   }
   if (msg?.type === "ys-billing-report" && msg.report) {

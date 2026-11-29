@@ -400,13 +400,23 @@
       const u = String(url).split("#")[0];
       let kind = null;
       let orderId;
+      let placedAt;
       if (Array.isArray(dig(json, "data", "orders", "listOrders", "orders"))) kind = "list";
       else {
         orderId = dig(json, "data", "orders", "order", "order", "orderId");
+        placedAt = dig(json, "data", "orders", "order", "order", "placedTimestamp");
         if (typeof orderId === "string" && reqBody.includes(orderId)) kind = "detail";
       }
       if (!kind) return;
-      const tpl = { url: u, body: reqBody, at: Date.now(), ...(orderId ? { orderId } : {}) };
+      const tpl = {
+        url: u,
+        body: reqBody,
+        at: Date.now(),
+        ...(orderId ? { orderId } : {}),
+        // v0.8.1: öğrenilen siparişin zamanı — başka sipariş sorulurken sorgudaki
+        // tarihler o siparişin zamanına kaydırılır (aksi halde "Order Not Found").
+        ...(typeof placedAt === "string" ? { placedAt } : {}),
+      };
       const prev = gqlTpl[kind];
       gqlTpl = { ...gqlTpl, [kind]: tpl };
       if (!prev || prev.body !== tpl.body || prev.url !== tpl.url) {
@@ -447,6 +457,40 @@
     if (typeof v === "number" && v > 1.5e9 && v < 4e9) return Math.round(v + delta / 1000); // sn
     return v;
   }
+  // Detay sorgusu: sipariş no değişir, sorgudaki tarihler (varsa) hedef siparişin
+  // zamanına kaydırılır. Öğrenilen siparişin zamanı yoksa yalnız no değişir.
+  function detailBody(tpl, job) {
+    const replaced = tpl.body.split(tpl.orderId).join(job.orderId);
+    const from = Date.parse(tpl.placedAt || "");
+    const to = Date.parse(job.placedAt || "");
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return replaced;
+    try {
+      return JSON.stringify(shiftDates(JSON.parse(replaced), to - from));
+    } catch {
+      return replaced;
+    }
+  }
+  // Teşhis için sorgunun yapısı: değişken ADLARI ve tarih/sayı/metin türü (değer yok).
+  function shapeOf(v, depth = 0) {
+    if (depth > 4) return "…";
+    if (Array.isArray(v)) return v.length ? [shapeOf(v[0], depth + 1)] : [];
+    if (v && typeof v === "object") {
+      const o = {};
+      for (const k of Object.keys(v).slice(0, 30)) if (k !== "query") o[k] = shapeOf(v[k], depth + 1);
+      return o;
+    }
+    if (typeof v === "string") return ISO_RE.test(v) ? `tarih:${v.length}` : `metin:${v.length}`;
+    return typeof v;
+  }
+  function tplShape(tpl) {
+    try {
+      const b = JSON.parse(tpl.body);
+      return JSON.stringify({ operationName: b.operationName, variables: shapeOf(b.variables), learnedPlacedAt: !!tpl.placedAt }).slice(0, 1500);
+    } catch {
+      return "çözülemedi";
+    }
+  }
+
   // Gün sınırları kaymasın: tam gün kadar kaydır.
   const DAY = 24 * 60 * 60 * 1000;
   function listBody(tpl) {
@@ -558,20 +602,31 @@
     if (syncing || window !== window.top || !/(^|\.)yemeksepeti\.com$/.test(location.hostname)) return;
     syncing = true;
     if (!gqlTpl.list || !gqlTpl.detail) mergeStored(await askBridge("templates"));
-    const report = { learned: { list: !!gqlTpl.list, detail: !!gqlTpl.detail } };
+    const report = {
+      learned: { list: !!gqlTpl.list, detail: !!gqlTpl.detail },
+      detailShape: gqlTpl.detail ? tplShape(gqlTpl.detail) : undefined,
+    };
     try {
       if (gqlTpl.list) {
         const r = await runGql(gqlTpl.list.url, listBody(gqlTpl.list));
         report.list = r.ok ? { status: r.status } : { error: r.error };
       }
-      const jobs = await askBridge("billing-jobs");
-      const ids = Array.isArray(jobs?.orderIds) ? jobs.orderIds.filter((x) => typeof x === "string") : [];
+      const jobsRes = await askBridge("billing-jobs");
+      // v0.8.1: sunucu { orderId, placedAt } verir; eski sunucu yalnız orderIds.
+      const ids = (
+        Array.isArray(jobsRes?.jobs)
+          ? jobsRes.jobs
+          : Array.isArray(jobsRes?.orderIds)
+            ? jobsRes.orderIds.map((orderId) => ({ orderId }))
+            : []
+      ).filter((j) => j && typeof j.orderId === "string");
       if (ids.length && gqlTpl.detail?.orderId) {
         let ok = 0;
         let failed = 0;
         let error;
-        for (const id of ids.slice(0, 10)) {
-          const body = gqlTpl.detail.body.split(gqlTpl.detail.orderId).join(id);
+        for (const job of ids.slice(0, 10)) {
+          const id = job.orderId;
+          const body = detailBody(gqlTpl.detail, job);
           const r = await runGql(gqlTpl.detail.url, body);
           if (r.ok && r.text.includes(id)) ok++;
           else {

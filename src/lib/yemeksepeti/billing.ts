@@ -18,7 +18,9 @@ const RECHECK_MS = 25 * 60 * 1000; // aynı siparişi en sık 25 dk'da bir sor
 const BATCH = 8;
 
 // Hesabı eksik siparişleri kiralar (iki sekme aynı anda aynısını çekmesin).
-export async function claimBillingJobs(): Promise<string[]> {
+export type BillingJob = { orderId: string; placedAt: string | null };
+
+export async function claimBillingJobs(): Promise<BillingJob[]> {
   await connectDB();
   const now = Date.now();
   const docs = await YemeksepetiOrderModel.find({
@@ -31,15 +33,15 @@ export async function claimBillingJobs(): Promise<string[]> {
       { $or: [{ billingCheckedAt: null }, { billingCheckedAt: { $lt: new Date(now - RECHECK_MS) } }] },
     ],
   })
-    .select({ orderId: 1 })
+    .select({ orderId: 1, placedAt: 1 })
     .sort({ placedAt: -1 })
     .limit(BATCH)
-    .lean<{ orderId: string }[]>();
+    .lean<{ orderId: string; placedAt?: Date }[]>();
   const ids = docs.map((d) => d.orderId);
   if (ids.length) {
     await YemeksepetiOrderModel.updateMany({ orderId: { $in: ids } }, { $set: { billingCheckedAt: new Date() } });
   }
-  return ids;
+  return docs.map((d) => ({ orderId: d.orderId, placedAt: d.placedAt ? new Date(d.placedAt).toISOString() : null }));
 }
 
 export type BillingReport = {
@@ -48,6 +50,7 @@ export type BillingReport = {
   learned?: { list: boolean; detail: boolean };
   list?: { status?: number; error?: string };
   details?: { ok: number; failed: number; error?: string };
+  detailShape?: string; // detay sorgusunun yapısı (değişken adları + türler, değer yok)
 };
 
 export async function recordBillingReport(input: Record<string, unknown>): Promise<void> {
@@ -63,6 +66,7 @@ export async function recordBillingReport(input: Record<string, unknown>): Promi
     learned: learned ? { list: !!learned.list, detail: !!learned.detail } : undefined,
     list: list ? { status: n(list.status), error: short(list.error) } : undefined,
     details: details ? { ok: n(details.ok) ?? 0, failed: n(details.failed) ?? 0, error: short(details.error) } : undefined,
+    detailShape: typeof input.detailShape === "string" ? input.detailShape.slice(0, 1500) : undefined,
   };
   await connectDB();
   await SettingModel.updateOne({ key: REPORT_KEY }, { $set: { value: report } }, { upsert: true });

@@ -16,10 +16,12 @@ function authorized(req: NextRequest): boolean {
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "yetkisiz" }, { status: 401 });
   try {
-    return NextResponse.json({ orderIds: await claimBillingJobs() });
+    const jobs = await claimBillingJobs();
+    // orderIds: v0.8.0 eklentiler için; jobs (tarihli): v0.8.1+.
+    return NextResponse.json({ orderIds: jobs.map((j) => j.orderId), jobs });
   } catch (err) {
     console.error("[GET /api/yemeksepeti/billing]", err);
-    return NextResponse.json({ orderIds: [] }, { status: 500 });
+    return NextResponse.json({ orderIds: [], jobs: [] }, { status: 500 });
   }
 }
 
