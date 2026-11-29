@@ -14,7 +14,7 @@ import { notifyPrintAgents } from "@/lib/pusher/server";
 
 export type PrintAgentJobRow = {
   id: string;
-  kind: "order" | "test" | "station";
+  kind: "order" | "test" | "station" | "panel";
   orderNumber: string | null;
   accountName: string | null;
   acceptOk: boolean | null;

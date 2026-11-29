@@ -10,6 +10,7 @@
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
 import { lineCustomization } from "@/lib/integrations/trendyol/packageUtils";
+import type { CustomerOpenAccounts, Order } from "@/types";
 
 export type ReceiptLine =
   | { k: "t"; x: string; s?: 1 | 2 | 3 | 4; b?: boolean; a?: "l" | "c" | "r" }
@@ -212,4 +213,97 @@ export function buildTestReceipt(accountNames: string[], printerName: string): R
     { k: "t", x: "Türkçe karakter testi: ğüşıöç ĞÜŞİÖÇ", s: 1, a: "c" },
     { k: "sp" },
   ];
+}
+
+// ─── Panel siparişi kasa fişi ───────────────────────────────────────────────
+// Telefondan girilen siparişte "Kasa yazıcısından bas" seçilince kasa programı
+// basar. İçerik tarayıcıdaki ThermalReceipt ile aynı: müşteri, not, ürünler,
+// indirim, toplam, eski açık hesap ve ödeme.
+
+const PANEL_PAY: Record<string, string> = {
+  cash: "NAKİT",
+  card: "KREDİ/BANKA KARTI",
+  online: "ONLINE ÖDEME",
+  meal_card: "YEMEK KARTI",
+  iban: "IBAN / HAVALE",
+};
+
+const SHORT_PORTION: Record<string, string> = { half: "0.5", one_and_half: "1.5" };
+
+const fmtPhone = (phone: string) => {
+  const d = phone.replace(/\D/g, "");
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : phone;
+};
+
+export function buildPanelReceipt(o: Order, openAccounts?: CustomerOpenAccounts | null): ReceiptLine[] {
+  const out: ReceiptLine[] = [];
+  out.push({ k: "t", x: "KONAK KEBAP", s: 3, b: true, a: "c" });
+  out.push({ k: "t", x: "Paket Servis", s: 1, a: "c" });
+  out.push({ k: "hr" });
+  out.push({ k: "r", l: `Sipariş #${o.orderNumber}`, r: clock(new Date(o.createdAt)), s: 2, b: true });
+  out.push({ k: "hr" });
+
+  if (o.customer.phone) out.push({ k: "t", x: fmtPhone(o.customer.phone), s: 2, b: true });
+  if (o.customer.name) out.push({ k: "t", x: o.customer.name, s: 1 });
+  if (o.customer.district) out.push({ k: "t", x: o.customer.district, s: 1 });
+  if (o.customer.address) out.push({ k: "t", x: o.customer.address, s: 2 });
+  if (o.customer.addressDetail) out.push({ k: "t", x: o.customer.addressDetail, s: 1, b: true });
+  if (o.notes?.trim()) {
+    out.push({ k: "hr" });
+    out.push({ k: "t", x: "NOT:", s: 1, b: true });
+    out.push({ k: "t", x: o.notes.trim(), s: 2, b: true });
+  }
+  out.push({ k: "hr" });
+
+  for (const it of o.items ?? []) {
+    const portion = it.portion ? SHORT_PORTION[it.portion.size] : undefined;
+    const name = `${it.product?.name ?? "Ürün"}${portion ? ` ${portion}` : ""}`;
+    out.push({ k: "r", l: `${it.quantity ?? 1} x ${name}`, r: money(it.totalPrice ?? 0), s: 2, b: true });
+    for (const opt of it.options ?? []) {
+      const extra = it.optionExtras?.find((e) => e.label === opt)?.price;
+      out.push({ k: "t", x: `   – ${opt.toLocaleUpperCase("tr")}${extra ? ` (+${extra})` : ""}`, s: 1, b: true });
+    }
+    if (it.note?.trim()) out.push({ k: "t", x: `   Not: ${it.note.trim()}`, s: 1, b: true });
+  }
+  out.push({ k: "hr" });
+
+  out.push({ k: "r", l: "Ara Toplam", r: money(o.subtotal ?? 0), s: 1 });
+  if (o.discount?.amount) {
+    const label = o.discount.type === "percent" ? `İndirim (%${o.discount.value})` : "İndirim";
+    out.push({ k: "r", l: label, r: `-${money(o.discount.amount)}`, s: 1 });
+  }
+  if (o.deliveryFee) out.push({ k: "r", l: "Teslimat", r: money(o.deliveryFee), s: 1 });
+  out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
+
+  if (openAccounts && openAccounts.orders.length > 0) {
+    out.push({ k: "hr" });
+    out.push({ k: "r", l: `ESKİ AÇIK HESAP (${openAccounts.count})`, r: money(openAccounts.total), s: 1, b: true });
+    for (const d of openAccounts.orders) {
+      const day = new Date(d.createdAt).toLocaleDateString("tr-TR", { timeZone: TZ, day: "2-digit", month: "short" });
+      out.push({ k: "r", l: `#${d.orderNumber} · ${day}`, r: money(d.total), s: 1 });
+      for (const it of d.items) out.push({ k: "t", x: `   ${it.quantity}x ${it.name}`, s: 1 });
+    }
+    out.push({ k: "r", l: "GENEL TOPLAM", r: money(o.total + openAccounts.total), s: 3, b: true });
+  }
+  out.push({ k: "hr" });
+
+  const parts = o.payment.split?.length ? o.payment.split : null;
+  if (parts) {
+    out.push({ k: "t", x: "ÖDEME (BÖLÜNMÜŞ)", s: 1, b: true });
+    for (const p of parts) out.push({ k: "r", l: PANEL_PAY[p.method] ?? p.method, r: money(p.amount), s: 2, b: true });
+  } else {
+    const brand = o.payment.method === "meal_card" && o.payment.mealCardBrand
+      ? ` · ${BRAND[o.payment.mealCardBrand] ?? o.payment.mealCardBrand}`
+      : "";
+    out.push({ k: "t", x: `${PANEL_PAY[o.payment.method] ?? "—"}${brand}`, s: 2, b: true, a: "c" });
+  }
+  if (o.payment.method === "iban") {
+    if (o.payment.ibanName) out.push({ k: "t", x: `Ad Soyad: ${o.payment.ibanName}`, s: 1 });
+    if (o.payment.ibanNumber) out.push({ k: "t", x: o.payment.ibanNumber, s: 1, b: true });
+  }
+  if (o.paymentStatus === "open") out.push({ k: "t", x: "AÇIK HESAP (ödenmedi)", s: 2, b: true, a: "c" });
+  out.push({ k: "hr" });
+  out.push({ k: "t", x: "Afiyet olsun!", s: 1, b: true, a: "c" });
+  out.push({ k: "sp" });
+  return out;
 }

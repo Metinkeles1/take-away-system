@@ -19,6 +19,7 @@ import {
 } from "@/types";
 import { DEFAULT_IBAN_NAME, DEFAULT_IBAN_NUMBER } from "@/lib/constants";
 import ThermalReceipt from "@/components/receipt/ThermalReceipt";
+import { PrintChoiceDialog, isTouchDevice } from "@/components/receipt/PrintChoiceDialog";
 import { CustomerSearch } from "./sidepanel/CustomerSearch";
 import { CustomerOpenAccountWarning } from "./sidepanel/CustomerOpenAccountWarning";
 import { CustomerWinbackHint } from "./sidepanel/CustomerWinbackHint";
@@ -69,6 +70,8 @@ export default function OrderSidePanel({
   // Submit/print/cancel orkestrasyonu hook'ta.
   const { isSubmitting, receiptRef, onComplete, onSaveEdit, onCancel } =
     useOrderSubmit();
+  // Telefonda "Yazdır & Tamamla": fiş kasadan mı bu cihazdan mı?
+  const [printChoiceOpen, setPrintChoiceOpen] = useState(false);
 
   // Müşteri listesini her mount'ta tazele (Müşteriler sayfasındaki
   // değişiklikler sayfa yenilenmeden burada da görünsün).
@@ -217,8 +220,14 @@ export default function OrderSidePanel({
         isSubmitting={isSubmitting}
         mode={isEditMode ? "edit" : "create"}
         onComplete={isEditMode ? onSaveEdit : () => onComplete(false)}
-        onCompleteAndPrint={() => onComplete(true)}
+        onCompleteAndPrint={() => (isTouchDevice() ? setPrintChoiceOpen(true) : onComplete(true))}
         onCancel={onCancel}
+      />
+
+      <PrintChoiceDialog
+        open={printChoiceOpen}
+        onOpenChange={setPrintChoiceOpen}
+        onChoose={(t) => void onComplete(t === "kasa" ? "kasa" : true)}
       />
 
       {/* Gizli yazdırma fişi */}

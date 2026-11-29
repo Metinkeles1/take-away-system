@@ -1,7 +1,9 @@
 "use server";
 
 import { getMenuCategories } from "@/actions/menuCategories";
-import { listPrintAgentDevices } from "@/lib/printAgent/agent";
+import { listPrintAgentDevices, queuePanelReceipt } from "@/lib/printAgent/agent";
+import { getOrderById } from "@/actions/orders";
+import { getOpenAccountsByPhone, openAccountsExcluding } from "@/lib/orders/openAccounts";
 import { AGENT_ONLINE_MS } from "@/lib/printAgent/constants";
 import {
   queueOrderStations,
@@ -119,5 +121,20 @@ export async function sendOrderToStations(orderId: string): Promise<Result & { q
   } catch (err) {
     console.error("[sendOrderToStations]", err);
     return { ok: false, error: "Mutfak fişleri gönderilemedi" };
+  }
+}
+
+// Telefondan "Kasa yazıcısından bas": kasa fişi kasadaki programdan çıkar.
+// Fişte müşterinin diğer açık hesapları da yer alır (tarayıcı fişiyle aynı).
+export async function printOrderAtKasa(orderId: string): Promise<Result> {
+  try {
+    const order = await getOrderById(orderId);
+    if (!order) return { ok: false, error: "Sipariş bulunamadı" };
+    const phone = order.customer.phone?.trim() ?? "";
+    const open = phone.length >= 6 ? (await getOpenAccountsByPhone([phone])).get(phone) : undefined;
+    return await queuePanelReceipt(order, openAccountsExcluding(open, order.id) ?? null);
+  } catch (err) {
+    console.error("[printOrderAtKasa]", err);
+    return { ok: false, error: "Fiş kasaya gönderilemedi" };
   }
 }

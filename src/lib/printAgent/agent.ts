@@ -33,7 +33,8 @@ import {
   type TrendyolPackage,
 } from "@/lib/integrations/trendyol/client";
 import { getTrendyolAccounts } from "@/lib/integrations/trendyol/accounts";
-import { buildTestReceipt, buildTrendyolReceipt, type ReceiptLine } from "./receipt";
+import { buildPanelReceipt, buildTestReceipt, buildTrendyolReceipt, type ReceiptLine } from "./receipt";
+import type { CustomerOpenAccounts, Order } from "@/types";
 import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
 import { notifyPrintAgents } from "@/lib/pusher/server";
@@ -179,6 +180,30 @@ async function anyPrintingDevice(): Promise<boolean> {
     lastSeenAt: { $gte: new Date(Date.now() - AGENT_ONLINE_MS) },
   });
   return n > 0;
+}
+
+// Panel siparişinin kasa fişi (telefondan "Kasa yazıcısından bas"). Her basış
+// ayrı iş → aynı fiş istenirse yeniden basılabilir. Hedef bilgisayar yok:
+// yazdırması açık herhangi bir kasa bilgisayarı alır (Trendyol fişi gibi).
+export async function queuePanelReceipt(
+  order: Order,
+  openAccounts?: CustomerOpenAccounts | null,
+): Promise<{ ok: boolean; error?: string }> {
+  await connectDB();
+  if (!(await anyPrintingDevice())) {
+    return { ok: false, error: "Kasa yazıcı programı açık değil (bilgisayar kapalı ya da internet yok)" };
+  }
+  const now = new Date();
+  await TrendyolAutoJobModel.create({
+    packageId: `order-${order.id}:kasa:${now.getTime()}`,
+    kind: "panel",
+    orderNumber: String(order.orderNumber),
+    accountName: "Panel",
+    printQueuedAt: now,
+    receipt: buildPanelReceipt(order, openAccounts),
+  });
+  await notifyPrintAgents();
+  return { ok: true };
 }
 
 // ─── Program dosyası ────────────────────────────────────────────────────────

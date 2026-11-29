@@ -15,7 +15,7 @@ const TTL_DAYS = 7;
 const TrendyolAutoJobSchema = new Schema(
   {
     packageId: { type: String, required: true, unique: true },
-    kind: { type: String, enum: ["order", "test", "station"], default: "order" },
+    kind: { type: String, enum: ["order", "test", "station", "panel"], default: "order" },
     orderNumber: { type: String },
     accountName: { type: String },
     supplierId: { type: String },

@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
 import { useOrderStore } from "@/store/orderStore";
-import { sendOrderToStations } from "@/actions/printStations";
+import { printOrderAtKasa, sendOrderToStations } from "@/actions/printStations";
 
 interface UseOrderSubmitResult {
   isSubmitting: boolean;
   receiptRef: React.RefObject<HTMLDivElement | null>;
-  /** Yeni sipariş tamamla. alsoPrint=true ise tamamla + yazdır. */
-  onComplete: (alsoPrint: boolean) => Promise<void>;
+  /** Yeni sipariş tamamla. alsoPrint=true: bu cihazdan yazdır; "kasa": fiş kasadaki programdan. */
+  onComplete: (alsoPrint: boolean | "kasa") => Promise<void>;
   /** Düzenleme modunda değişiklikleri kaydet. */
   onSaveEdit: () => Promise<void>;
   /** Düzenlemeyi iptal et — draft'ı sıfırla, geri dön. */
@@ -38,7 +38,7 @@ export function useOrderSubmit(): UseOrderSubmitResult {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const onComplete = useCallback(
-    async (alsoPrint: boolean) => {
+    async (alsoPrint: boolean | "kasa") => {
       if (isSubmitting) return;
       // Defansif: edit modunda yeni sipariş oluşturulmasın (duplicate'i önler)
       if (editingOrderId) {
@@ -65,11 +65,18 @@ export function useOrderSubmit(): UseOrderSubmitResult {
               if (!r.ok) toast.error(r.error ?? "Mutfak fişleri gönderilemedi");
             })
             .catch(() => toast.error("Mutfak fişleri gönderilemedi"));
-          // Print bitsin (veya iptal edilsin), receiptRef unmount olmadan önce
-          try {
-            await handlePrint();
-          } catch {
-            // print iptal edilmiş olabilir — sipariş yine de tamamlandı
+          if (alsoPrint === "kasa") {
+            // Telefondan: kasa fişi de kasadaki programdan basılır.
+            const r = await printOrderAtKasa(order.id).catch(() => ({ ok: false, error: undefined }));
+            if (r.ok) toast.success("Fiş kasaya gönderildi");
+            else toast.error(r.error ?? "Fiş kasaya gönderilemedi");
+          } else {
+            // Print bitsin (veya iptal edilsin), receiptRef unmount olmadan önce
+            try {
+              await handlePrint();
+            } catch {
+              // print iptal edilmiş olabilir — sipariş yine de tamamlandı
+            }
           }
         }
         resetDraft();

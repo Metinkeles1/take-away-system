@@ -19,6 +19,8 @@ import {
   ReceiptPreview,
 } from "@/components/orders/detail";
 import { subscribeOrders } from "@/lib/pusher/client";
+import { printOrderAtKasa } from "@/actions/printStations";
+import { PrintChoiceDialog, isTouchDevice, type PrintTarget } from "@/components/receipt/PrintChoiceDialog";
 
 interface Props {
   initialOrder: Order;
@@ -89,6 +91,22 @@ export default function OrderDetailClient({ initialOrder }: Props) {
     documentTitle: `Siparis-${order.orderNumber}`,
   });
 
+  // Telefonda "Yazdır": fiş kasadaki yazıcıdan mı bu cihazdan mı, sorulur.
+  const [printChoiceOpen, setPrintChoiceOpen] = useState(false);
+  const onPrint = useCallback(() => {
+    if (isTouchDevice()) setPrintChoiceOpen(true);
+    else void handlePrint();
+  }, [handlePrint]);
+  const onPrintChoice = useCallback(
+    async (t: PrintTarget) => {
+      if (t === "device") return void handlePrint();
+      const r = await printOrderAtKasa(order.id).catch(() => ({ ok: false, error: undefined }));
+      if (r.ok) toast.success("Fiş kasaya gönderildi");
+      else toast.error(r.error ?? "Fiş kasaya gönderilemedi");
+    },
+    [handlePrint, order.id],
+  );
+
   const handleStatusChange = useCallback(
     (status: OrderStatus) => {
       updateOrderStatus(order.id, status);
@@ -134,7 +152,7 @@ export default function OrderDetailClient({ initialOrder }: Props) {
     <main className="h-full flex flex-col px-4 pt-4 pb-4 md:px-6 md:pt-5 lg:px-8 lg:pt-6 overflow-hidden">
       <OrderDetailHeader
         order={order}
-        onPrint={() => handlePrint()}
+        onPrint={onPrint}
         onToggleOpen={handleToggleOpen}
         showReceipt={showReceipt}
         onToggleReceipt={() => setShowReceipt((v) => !v)}
@@ -154,11 +172,16 @@ export default function OrderDetailClient({ initialOrder }: Props) {
         <ReceiptPreview
           ref={receiptRef}
           order={order}
-          onPrint={() => handlePrint()}
+          onPrint={onPrint}
           openAccounts={openAccounts}
           collapsed={!showReceipt}
         />
       </div>
+      <PrintChoiceDialog
+        open={printChoiceOpen}
+        onOpenChange={setPrintChoiceOpen}
+        onChoose={(t) => void onPrintChoice(t)}
+      />
     </main>
   );
 }
