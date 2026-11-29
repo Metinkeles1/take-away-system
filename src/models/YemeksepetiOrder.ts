@@ -108,6 +108,9 @@ const YemeksepetiOrderSchema = new Schema(
     deliveredAt: { type: Date, index: true }, // kurye "Teslim" dedi → kurye ekranından düşer
     deliveredBy: { type: String },
     deliveryDurationMin: { type: Number }, // placedAt → deliveredAt (dk)
+    // Kapıda alınan para kasaya teslim edildi (Gün Sonu → kuryedeki para).
+    handedOverAt: { type: Date },
+    handoverId: { type: String },
 
     // --- Otomatik "yola çıktı" (eklenti Yemeksepeti'ye gönderir) ---
     // pending → eklenti alacak · sent → Yemeksepeti kabul etti · failed → hiçbir
@@ -128,6 +131,7 @@ const YemeksepetiOrderSchema = new Schema(
     acceptMinutes: { type: Number }, // Yemeksepeti'ye bildirilen teslim süresi (dk)
 
     detailFetchedAt: { type: Date }, // detay (ürünler/fatura) en son ne zaman geldi
+    billingCheckedAt: { type: Date }, // eklentiye "hesabını çek" en son ne zaman verildi (v0.8)
     lastSeenAt: { type: Date, default: () => new Date() },
   },
   { timestamps: true, versionKey: false },

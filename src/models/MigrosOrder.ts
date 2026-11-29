@@ -85,6 +85,9 @@ const MigrosOrderSchema = new Schema(
     deliveredAt: { type: Date, index: true },
     deliveredBy: { type: String },
     deliveryDurationMin: { type: Number },
+    // Kapıda alınan paranın kasaya teslimi — bkz. Order.handedOverAt.
+    handedOverAt: { type: Date },
+    handoverId: { type: String },
   },
   { timestamps: true, versionKey: false },
 );

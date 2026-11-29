@@ -9,6 +9,7 @@ import {
   getCourierCash,
   handOverCourierCash,
   type CashHandoverRecord,
+  type CourierCashOrder,
   type CourierCashRow,
   type CourierCashState,
 } from "@/actions/courierCash";
@@ -27,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { subscribeOrders } from "@/lib/pusher/client";
 import { cn, formatCurrency } from "@/lib/utils";
+import { CashOrderDialog, ChannelChip, prefetchCashOrder } from "./CashOrderDialog";
 
 const courierLabel = (c: string) => c || "Kurye belirtilmemiş";
 
@@ -215,6 +217,7 @@ function HandoverDialog({
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [detail, setDetail] = useState<CourierCashOrder | null>(null);
 
   const countedNum = counted.trim() === "" ? null : Number(counted.replace(",", "."));
   const diff = row && countedNum != null && Number.isFinite(countedNum) ? countedNum - row.cash : null;
@@ -271,22 +274,30 @@ function HandoverDialog({
 
             <ul className="max-h-48 divide-y overflow-y-auto rounded-lg text-xs ring-1 ring-foreground/8">
               {row.orders.map((o) => (
-                <li key={`${o.source}:${o.ref}`} className="flex items-center gap-2 px-2.5 py-1.5">
-                  <span className="w-10 shrink-0 tabular-nums text-muted-foreground">{timeOf(o.deliveredAt)}</span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {o.source === "trendyol" && (
-                      <span className="mr-1 font-semibold text-orange-600 dark:text-orange-400">TY</span>
-                    )}
-                    #{o.orderNumber} {o.customer && <span className="text-muted-foreground">· {o.customer}</span>}
-                  </span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {o.split && o.cash > 0 && o.card > 0
-                      ? `Nakit ${formatCurrency(o.cash)} + Kart ${formatCurrency(o.card)}`
-                      : o.method === "cash"
-                        ? "Nakit"
-                        : "Kart"}
-                  </span>
-                  <span className="w-20 shrink-0 text-right font-semibold tabular-nums">{formatCurrency(o.amount)}</span>
+                <li key={`${o.source}:${o.ref}`}>
+                  <button
+                    type="button"
+                    onClick={() => setDetail(o)}
+                    onPointerEnter={() => void prefetchCashOrder(o)}
+                    onPointerDown={() => void prefetchCashOrder(o)}
+                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-foreground/5"
+                  >
+                    <span className="w-10 shrink-0 tabular-nums text-muted-foreground">{timeOf(o.deliveredAt)}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <ChannelChip source={o.source} />
+                      <span className="truncate">
+                        #{o.orderNumber} {o.customer && <span className="text-muted-foreground">· {o.customer}</span>}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {o.split && o.cash > 0 && o.card > 0
+                        ? `Nakit ${formatCurrency(o.cash)} + Kart ${formatCurrency(o.card)}`
+                        : o.method === "cash"
+                          ? "Nakit"
+                          : "Kart"}
+                    </span>
+                    <span className="w-20 shrink-0 text-right font-semibold tabular-nums">{formatCurrency(o.amount)}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -325,6 +336,8 @@ function HandoverDialog({
             </div>
           </div>
         )}
+
+        <CashOrderDialog order={detail} onClose={() => setDetail(null)} />
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={saving}>

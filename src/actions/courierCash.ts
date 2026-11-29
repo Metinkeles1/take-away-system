@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { connectDB } from "@/lib/mongodb";
 import OrderModel from "@/models/Order";
 import TrendyolOrderModel from "@/models/TrendyolOrder";
+import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
+import MigrosOrderModel from "@/models/MigrosOrder";
+import { ysMoney } from "@/lib/yemeksepeti/money";
 import CashHandoverModel from "@/models/CashHandover";
 import SettingModel from "@/models/Setting";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
@@ -31,8 +34,8 @@ export interface CashAlertSettings {
 const DEFAULT_ALERT: CashAlertSettings = { amount: 1500, minutes: 120 };
 
 export interface CourierCashOrder {
-  source: "manual" | "trendyol";
-  ref: string; // Order.id | TrendyolOrder.orderNumber
+  source: "manual" | "trendyol" | "yemeksepeti" | "migros";
+  ref: string; // Order.id | TrendyolOrder.orderNumber | YemeksepetiOrder.orderId | MigrosOrder.orderId
   orderNumber: string;
   method: "cash" | "card"; // nakit payı varsa "cash" (uyarı/filtre için)
   amount: number; // kuryeden alınacak toplam = cash + card
@@ -109,7 +112,7 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
         ? { courier: { $in: [null, ""] } }
         : { courier };
 
-  const [manual, trendyol] = await Promise.all([
+  const [manual, trendyol, ys, mg] = await Promise.all([
     OrderModel.find({
       status: "delivered",
       source: { $ne: "trendyol" },
@@ -136,6 +139,56 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
       ...courierFilter,
     })
       .select({ orderNumber: 1, netTotal: 1, paymentKey: 1, deliveredAt: 1, courier: 1, customerName: 1, neighborhood: 1 })
+      .lean(),
+    // Yemeksepeti kapıda ödemeleri (nakit / kapıda kart) — kurye ekranından teslim.
+    YemeksepetiOrderModel.find({
+      paymentType: { $nin: ["ONLINE"] },
+      paid: { $ne: true },
+      deliveredAt: { $gte: start },
+      handedOverAt: { $exists: false },
+      ...courierFilter,
+    })
+      .select({
+        orderId: 1,
+        shortCode: 1,
+        status: 1,
+        liveState: 1,
+        subtotal: 1,
+        discountTotal: 1,
+        customerTotal: 1,
+        paymentType: 1,
+        paymentLabel: 1,
+        paid: 1,
+        deliveredAt: 1,
+        courier: 1,
+        customerName: 1,
+        "address.area": 1,
+      })
+      .lean(),
+    // Migros kapıda ödemeleri — yalnız bizim kuryemizin götürdükleri (Migros
+    // kuryesi parayı kendisi alır).
+    MigrosOrderModel.find({
+      isOnlinePayment: { $ne: true },
+      deliveryProvider: { $ne: "MIGROS" },
+      cancelledAt: { $exists: false },
+      deliveredAt: { $gte: start },
+      handedOverAt: { $exists: false },
+      ...courierFilter,
+    })
+      .select({
+        orderId: 1,
+        shortCode: 1,
+        status: 1,
+        migrosStep: 1,
+        customerTotal: 1,
+        total: 1,
+        paymentName: 1,
+        paymentLabel: 1,
+        deliveredAt: 1,
+        courier: 1,
+        customerName: 1,
+        district: 1,
+      })
       .lean(),
   ]);
 
@@ -177,7 +230,54 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
       courier: t.courier?.trim() || UNASSIGNED,
     });
   }
+  for (const y of ys) {
+    const m = ysMoney(y);
+    if (m.cancelled || m.method === "online" || m.method === "meal_card" || m.paid <= 0) continue;
+    const isCard = m.method === "card";
+    out.push({
+      source: "yemeksepeti",
+      ref: y.orderId,
+      orderNumber: y.shortCode || y.orderId.split("-").pop() || y.orderId,
+      method: isCard ? "card" : "cash",
+      amount: m.paid,
+      cash: isCard ? 0 : m.paid,
+      card: isCard ? m.paid : 0,
+      split: false,
+      deliveredAt: (y.deliveredAt ?? new Date()).toISOString(),
+      customer: [y.customerName, y.address?.area].filter(Boolean).join(" · "),
+      courier: y.courier?.trim() || UNASSIGNED,
+    });
+  }
+  for (const g of mg) {
+    if (g.status === "CANCELLED" || g.migrosStep === "Rejected") continue;
+    const method = migrosCashMethod(g.paymentName, g.paymentLabel);
+    if (!method) continue; // yemek kartı kapıda kodla ödenir, kasaya para gelmez
+    const amount = g.customerTotal || g.total || 0;
+    if (amount <= 0) continue;
+    out.push({
+      source: "migros",
+      ref: String(g.orderId),
+      orderNumber: g.shortCode || String(g.orderId),
+      method,
+      amount,
+      cash: method === "cash" ? amount : 0,
+      card: method === "card" ? amount : 0,
+      split: false,
+      deliveredAt: (g.deliveredAt ?? new Date()).toISOString(),
+      customer: [g.customerName, g.district].filter(Boolean).join(" · "),
+      courier: g.courier?.trim() || UNASSIGNED,
+    });
+  }
   return out;
+}
+
+// Migros kapıda ödeme türü (bkz. lib/migros/toOrder mapPayment). Yemek kartı → null.
+function migrosCashMethod(name?: string | null, label?: string | null): "cash" | "card" | null {
+  const n = (name ?? "").toUpperCase();
+  const l = (label ?? "").toLocaleLowerCase("tr");
+  if (/TICKET|MEAL/.test(n) || /yemek kart/.test(l)) return null;
+  if (/CARD/.test(n) || /kredi|kart/.test(l)) return "card";
+  return "cash";
 }
 
 export async function getCourierCash(): Promise<CourierCashState> {
@@ -237,6 +337,8 @@ async function recordHandover(
 
   const manualIds = pending.filter((o) => o.source === "manual").map((o) => o.ref);
   const tyNumbers = pending.filter((o) => o.source === "trendyol").map((o) => o.ref);
+  const ysIds = pending.filter((o) => o.source === "yemeksepeti").map((o) => o.ref);
+  const mgIds = pending.filter((o) => o.source === "migros").map((o) => Number(o.ref));
   const mark = { $set: { handedOverAt: now, handoverId: id } };
   await Promise.all([
     manualIds.length
@@ -247,6 +349,12 @@ async function recordHandover(
           { orderNumber: { $in: tyNumbers }, handedOverAt: { $exists: false } },
           mark,
         )
+      : null,
+    ysIds.length
+      ? YemeksepetiOrderModel.updateMany({ orderId: { $in: ysIds }, handedOverAt: { $exists: false } }, mark)
+      : null,
+    mgIds.length
+      ? MigrosOrderModel.updateMany({ orderId: { $in: mgIds }, handedOverAt: { $exists: false } }, mark)
       : null,
   ]);
 
@@ -270,7 +378,7 @@ async function recordHandover(
 // edilen yeni bir sipariş yanlışlıkla kapsanmasın diye sunucu yalnız bunları işler.
 export async function handOverCourierCash(input: {
   courier: string;
-  refs: { source: "manual" | "trendyol"; ref: string }[];
+  refs: { source: CourierCashOrder["source"]; ref: string }[];
   countedCash?: number | null;
   note?: string;
 }): Promise<{ ok: boolean; error?: string; record?: CashHandoverRecord }> {
@@ -299,7 +407,7 @@ export async function handOverCourierCash(input: {
 
 // "Hepsini teslim aldım": ekrandaki tüm siparişler, kurye başına ayrı kayıt.
 export async function handOverAllCourierCash(
-  refs: { source: "manual" | "trendyol"; ref: string }[],
+  refs: { source: CourierCashOrder["source"]; ref: string }[],
 ): Promise<{ ok: boolean; error?: string; count?: number; cash?: number; card?: number }> {
   try {
     await connectDB();
@@ -415,5 +523,160 @@ export async function getMyCourierCash(courier: string): Promise<{
   } catch (error) {
     console.error("[getMyCourierCash]", error);
     return empty;
+  }
+}
+
+// ─── Sipariş içeriği (kuryedeki para dökümünden tıklayınca) ─────────────────
+// Dört kaynağı tek biçime indirger; ödeme kırılımı zaten satırda olduğu için
+// burada yalnız içerik + müşteri + not döner.
+export interface CashOrderDetail {
+  source: CourierCashOrder["source"];
+  orderNumber: string;
+  placedAt: string | null; // ISO
+  deliveredAt: string | null; // ISO
+  courier: string | null;
+  customerName: string;
+  phone: string | null;
+  address: string | null;
+  note: string | null;
+  lines: { name: string; quantity: number; total: number; options: string[] }[];
+  subtotal: number | null; // ürünler toplamı (biliniyorsa)
+  discount: number; // müşteriye yapılan indirim
+  deliveryFee: number;
+  total: number; // müşterinin ödediği
+}
+
+const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+const sumLines = (l: CashOrderDetail["lines"]) => l.reduce((s, x) => s + x.total, 0);
+
+export async function getCashOrderDetail(
+  source: CourierCashOrder["source"],
+  ref: string,
+): Promise<CashOrderDetail | null> {
+  if (typeof ref !== "string" || !ref || ref.length > 64) return null;
+  try {
+    await connectDB();
+
+    if (source === "manual") {
+      const o = await OrderModel.findOne({ id: ref }).lean();
+      if (!o) return null;
+      const lines = (o.items ?? []).map((it) => {
+        const portion = it.portion?.label && it.portion.size !== "full" ? ` (${it.portion.label})` : "";
+        const extras = (it.optionExtras ?? []).map((e) => e.label ?? "").filter(Boolean);
+        const opts = [...(it.options ?? []), ...extras.filter((e) => !(it.options ?? []).includes(e))];
+        if (it.note?.trim()) opts.push(`Not: ${it.note.trim()}`);
+        return { name: `${it.product?.name ?? ""}${portion}`, quantity: it.quantity ?? 1, total: it.totalPrice ?? 0, options: opts };
+      });
+      const c = o.customer;
+      return {
+        source,
+        orderNumber: String(o.orderNumber),
+        placedAt: iso(o.createdAt),
+        deliveredAt: iso(o.deliveredAt),
+        courier: o.courier ?? null,
+        customerName: c?.name?.trim() || "Müşteri",
+        phone: c?.phone || null,
+        address: [c?.address, c?.addressDetail].filter(Boolean).join(" — ") || null,
+        note: o.notes?.trim() || null,
+        lines,
+        subtotal: o.subtotal ?? sumLines(lines),
+        discount: o.discount?.amount ?? 0,
+        deliveryFee: o.deliveryFee ?? 0,
+        total: o.total ?? 0,
+      };
+    }
+
+    if (source === "trendyol") {
+      const t = await TrendyolOrderModel.findOne({ orderNumber: ref }).lean();
+      if (!t) return null;
+      const lines = (t.lines ?? []).map((l) => {
+        const opts = [
+          ...(l.modifiers ?? []).map((m) => m.name ?? ""),
+          ...(l.extras ?? []).map((m) => m.name ?? ""),
+          ...(l.removed ?? []).map((r) => `${r} olmasın`),
+        ].filter(Boolean);
+        return { name: l.name ?? "", quantity: l.quantity ?? 1, total: (l.unitSellingPrice ?? 0) * (l.quantity ?? 1), options: opts };
+      });
+      return {
+        source,
+        orderNumber: t.orderNumber,
+        placedAt: iso(t.packageCreationDate),
+        deliveredAt: iso(t.deliveredAt),
+        courier: t.courier ?? null,
+        customerName: t.customerName?.trim() || "Trendyol müşterisi",
+        phone: t.phone || null,
+        address: t.addressFull || [t.neighborhood, t.street].filter(Boolean).join(", ") || null,
+        note: t.customerNote?.trim() || null,
+        lines,
+        subtotal: t.totalPrice ?? sumLines(lines),
+        discount: t.sellerDiscount ?? 0,
+        deliveryFee: 0,
+        total: t.netTotal ?? 0,
+      };
+    }
+
+    if (source === "yemeksepeti") {
+      const y = await YemeksepetiOrderModel.findOne({ orderId: ref }).lean();
+      if (!y) return null;
+      const m = ysMoney(y);
+      const src = y.lines?.length ? y.lines : (y.liveLines ?? []);
+      const lines = src.map((l) => {
+        const opts = (l.options ?? []).map((o) => o.name ?? "").filter(Boolean);
+        if (l.note?.trim()) opts.push(`Not: ${l.note.trim()}`);
+        return { name: l.name ?? "", quantity: l.quantity ?? 1, total: (l.unitPrice ?? 0) * (l.quantity ?? 1), options: opts };
+      });
+      const a = y.address;
+      const street = [a?.street, a?.building ? `No:${a.building}` : "", a?.buildingName].filter(Boolean).join(" ");
+      return {
+        source,
+        orderNumber: y.shortCode || y.orderId.split("-").pop() || y.orderId,
+        placedAt: iso(y.placedAt),
+        deliveredAt: iso(y.deliveredAt),
+        courier: y.courier ?? null,
+        customerName: y.customerName?.trim() || "Yemeksepeti müşterisi",
+        phone: y.customerPhone ?? null,
+        address: [street || a?.info, a?.area].filter(Boolean).join(", ") || null,
+        note: (y.comment ?? "").replace(y.paymentLabel ?? "\u0000", "").trim() || null,
+        lines,
+        subtotal: m.listPrice || sumLines(lines),
+        discount: m.discount,
+        deliveryFee: 0,
+        total: m.paid,
+      };
+    }
+
+    if (source === "migros") {
+      const id = Number(ref);
+      if (!Number.isFinite(id)) return null;
+      const g = await MigrosOrderModel.findOne({ orderId: id }).lean();
+      if (!g) return null;
+      const lines = (g.lines ?? []).map((l) => {
+        const opts = (l.options ?? [])
+          .map((o) => (o.name?.trim() ? (o.excluded ? `${o.name.trim()} olmasın` : o.name.trim()) : ""))
+          .filter(Boolean);
+        if (l.note?.trim()) opts.push(`Not: ${l.note.trim()}`);
+        return { name: l.name ?? "", quantity: l.quantity ?? 1, total: l.total ?? 0, options: opts };
+      });
+      return {
+        source,
+        orderNumber: g.shortCode || String(g.orderId),
+        placedAt: iso(g.placedAt),
+        deliveredAt: iso(g.deliveredAt),
+        courier: g.courier ?? null,
+        customerName: g.customerName?.trim() || "Migros müşterisi",
+        phone: g.customerPhone ?? null,
+        address: [g.address, g.district, g.town].filter(Boolean).join(", ") || null,
+        note: [g.note, g.addressDirection ? `Adres tarifi: ${g.addressDirection}` : ""].filter(Boolean).join(" · ") || null,
+        lines,
+        subtotal: g.total ?? sumLines(lines),
+        discount: (g.restaurantDiscount ?? 0) + (g.migrosDiscount ?? 0),
+        deliveryFee: 0,
+        total: g.customerTotal || g.total || 0,
+      };
+    }
+    return null;
+  } catch (error) {
+    console.error("[getCashOrderDetail]", error);
+    return null;
   }
 }

@@ -6,7 +6,9 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import type { CourierCashRow, CourierCashState } from "@/actions/courierCash";
+import type { CourierCashOrder, CourierCashRow, CourierCashState } from "@/actions/courierCash";
+import { CashOrderDialog, ChannelChip, prefetchCashOrder } from "@/components/cash/CashOrderDialog";
+import { CASH_CHANNEL, CASH_CHANNEL_ORDER } from "@/components/cash/channel";
 import { cn, formatCurrencyShort } from "@/lib/utils";
 import type { Order } from "@/types";
 import { isPlatformOrder } from "@/lib/orders/platform";
@@ -88,7 +90,7 @@ export function CourierPanel({
               key={r.name || "_"}
               type="button"
               onClick={() => setOpen(r.name)}
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50"
+              className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-foreground/5 active:bg-foreground/8"
             >
               <span
                 className={cn(
@@ -153,7 +155,14 @@ function CashSheet({
 }) {
   const wide = useWide();
   const [busy, setBusy] = useState<string | null>(null);
+  const [detail, setDetail] = useState<CourierCashOrder | null>(null);
   const items = row?.cash?.orders ?? [];
+
+  // Kanal bazında döküm — hangi platformdan ne kadar para kuryede.
+  const byChannel = CASH_CHANNEL_ORDER.map((src) => {
+    const list = items.filter((o) => o.source === src);
+    return { src, count: list.length, sum: list.reduce((s, o) => s + o.amount, 0) };
+  }).filter((c) => c.count > 0);
 
   const take = async (refs: typeof items, key: string) => {
     if (!row) return;
@@ -163,6 +172,7 @@ function CashSheet({
       if (res.ok) {
         const sum = refs.reduce((s, o) => s + o.amount, 0);
         toast.success(`${row.name || "Kuryesiz"} — ${formatCurrencyShort(sum)} teslim alındı`);
+        setDetail(null);
       } else toast.error(res.error ?? "Kaydedilemedi");
       onChanged();
     } catch {
@@ -206,6 +216,17 @@ function CashSheet({
               </div>
             </div>
 
+            {byChannel.length > 1 && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1 border-b px-4 py-2 text-xs tabular-nums text-muted-foreground">
+                {byChannel.map((c) => (
+                  <span key={c.src} className="flex items-center gap-1.5">
+                    <ChannelChip source={c.src} />
+                    {c.count} · <b className="text-foreground">{formatCurrencyShort(c.sum)}</b>
+                  </span>
+                ))}
+              </div>
+            )}
+
             {items.length === 0 ? (
               <p className="flex-1 px-4 py-12 text-center text-sm text-muted-foreground">Üzerinde teslim edilmemiş para yok</p>
             ) : (
@@ -214,27 +235,35 @@ function CashSheet({
                   {items.map((o) => {
                     const key = `${o.source}:${o.ref}`;
                     return (
-                      <div key={key} className="flex items-center gap-3 px-4 py-2.5">
-                        {o.method === "cash" ? (
-                          <Banknote className="size-4 shrink-0 text-emerald-600" />
-                        ) : (
-                          <CreditCard className="size-4 shrink-0 text-sky-600" />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-1.5 text-sm">
-                            <span
-                              className={cn("size-1.5 shrink-0 rounded-full", o.source === "trendyol" ? "bg-orange-500" : "bg-sky-500")}
-                            />
-                            <span className="font-semibold tabular-nums">#{o.orderNumber.slice(-5)}</span>
-                            <span className="truncate text-muted-foreground">{o.customer}</span>
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {sinceMin(o.deliveredAt, now)} dk önce teslim
-                            {o.split && o.cash > 0 && o.card > 0 &&
-                              ` · Nakit ${formatCurrencyShort(o.cash)} + Kart ${formatCurrencyShort(o.card)}`}
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrencyShort(o.amount)}</span>
+                      <div key={key} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-foreground/5">
+                        <button
+                          type="button"
+                          onClick={() => setDetail(o)}
+                          onPointerEnter={() => void prefetchCashOrder(o)}
+                          onPointerDown={() => void prefetchCashOrder(o)}
+                          title={`${CASH_CHANNEL[o.source].name} siparişinin içeriği`}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                        >
+                          {o.method === "cash" ? (
+                            <Banknote className="size-4 shrink-0 text-emerald-600" />
+                          ) : (
+                            <CreditCard className="size-4 shrink-0 text-sky-600" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="flex items-center gap-1.5 text-sm">
+                              <ChannelChip source={o.source} />
+                              <span className="font-semibold tabular-nums">#{o.orderNumber.slice(-5)}</span>
+                              <span className="truncate text-muted-foreground">{o.customer}</span>
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {sinceMin(o.deliveredAt, now)} dk önce teslim
+                              {o.split && o.cash > 0 && o.card > 0 &&
+                                ` · Nakit ${formatCurrencyShort(o.cash)} + Kart ${formatCurrencyShort(o.card)}`}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrencyShort(o.amount)}</span>
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />
+                        </button>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -265,6 +294,12 @@ function CashSheet({
           </>
         )}
       </SheetContent>
+      <CashOrderDialog
+        order={detail}
+        onClose={() => setDetail(null)}
+        taking={detail ? busy === `${detail.source}:${detail.ref}` : false}
+        onTake={(o) => void take([o], `${o.source}:${o.ref}`)}
+      />
     </Sheet>
   );
 }
