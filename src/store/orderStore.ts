@@ -45,6 +45,27 @@ import { toast } from "sonner";
 // yüklemede uyarı kapanır ve sayaç sıfırlanır.
 const LOAD_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 30_000];
 const LOAD_ERROR_TOAST_ID = "orders-load-error";
+
+const STALE_RELOAD_KEY = "stale-deploy-reload-at";
+const STALE_RELOAD_COOLDOWN_MS = 60_000;
+
+/** Eski sürüm sayfası mı? Öyleyse (60 sn'de en fazla bir kez) sayfayı yeniler. */
+function reloadIfStaleDeploy(err: unknown): boolean {
+  if (typeof window === "undefined") return false;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (!/unexpected response was received from the server|Server Action .* was not found/i.test(msg)) {
+    return false;
+  }
+  try {
+    const last = Number(sessionStorage.getItem(STALE_RELOAD_KEY) ?? 0);
+    if (Date.now() - last < STALE_RELOAD_COOLDOWN_MS) return false;
+    sessionStorage.setItem(STALE_RELOAD_KEY, String(Date.now()));
+  } catch {
+    // sessionStorage kapalıysa yine de bir kez yenilemeyi dene
+  }
+  window.location.reload();
+  return true;
+}
 const LOAD_TOAST_AFTER_FAILURES = 2;
 let loadRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let loadFailures = 0;
@@ -517,6 +538,10 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
       // Hata yukarı fırlatılmaz: çağıranlar (focus, polling, işlem sonrası
       // yenileme) yakalamıyor; mevcut liste ekranda kalır.
       console.error("[orders] yükleme başarısız:", err);
+      // Yeni sürüm yayınlandıysa açık kalan eski sayfa artık var olmayan
+      // server action'ı çağırır → 404 + "unexpected response". Tekrar denemek
+      // düzeltmez; sayfayı bir kez yenile (döngüye girmesin diye 60 sn kilit).
+      if (reloadIfStaleDeploy(err)) return false;
       const delay =
         LOAD_RETRY_DELAYS_MS[Math.min(loadFailures, LOAD_RETRY_DELAYS_MS.length - 1)];
       loadFailures += 1;
