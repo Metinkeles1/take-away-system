@@ -6,6 +6,8 @@ import YemeksepetiCaptureModel from "@/models/YemeksepetiCapture";
 import {
   isAutoDispatchEnabled,
   setAutoDispatchEnabled,
+  readAutoAccept,
+  writeAutoAccept,
   listDispatchLogs,
   type DispatchLogRow,
 } from "@/lib/yemeksepeti/dispatch";
@@ -44,14 +46,29 @@ export async function getYemeksepetiBridgeStatus(): Promise<YemeksepetiBridgeSta
 
 export async function getYemeksepetiDispatchState(): Promise<{
   enabled: boolean;
+  accept: { on: boolean; minutes: number };
   logs: DispatchLogRow[];
 }> {
   try {
-    const [enabled, logs] = await Promise.all([isAutoDispatchEnabled(), listDispatchLogs(60)]);
-    return { enabled, logs };
+    const [enabled, accept, logs] = await Promise.all([
+      isAutoDispatchEnabled(),
+      readAutoAccept(),
+      listDispatchLogs(60),
+    ]);
+    return { enabled, accept: { on: accept.on, minutes: accept.minutes }, logs };
   } catch (err) {
     console.warn("[yemeksepeti dispatch logs]", err);
-    return { enabled: true, logs: [] };
+    return { enabled: true, accept: { on: false, minutes: 0 }, logs: [] };
+  }
+}
+
+export async function setYemeksepetiAutoAccept(patch: { on?: boolean; minutes?: number }): Promise<{ ok: boolean }> {
+  try {
+    await writeAutoAccept(patch);
+    return { ok: true };
+  } catch (err) {
+    console.error("[yemeksepeti auto accept]", err);
+    return { ok: false };
   }
 }
 

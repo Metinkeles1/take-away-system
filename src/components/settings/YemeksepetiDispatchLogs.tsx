@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, RefreshCw, Send } from "lucide-react";
+import { Check, CheckCircle2, Copy, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   getYemeksepetiDispatchState,
+  setYemeksepetiAutoAccept,
   setYemeksepetiAutoDispatch,
 } from "@/actions/yemeksepeti";
 import type { DispatchLogRow } from "@/lib/yemeksepeti/dispatch";
@@ -48,11 +49,14 @@ function timeLabel(iso: string): string {
   });
 }
 
+const ACCEPT_MINUTES = [0, 30, 40, 50, 60] as const; // 0 = Yemeksepeti'nin önerdiği süre
+
 // Otomatik "yola çıktı" — aç/kapa + son denemelerin kaydı. "Kayıtları kopyala"
 // ile tümü panoya alınır (geliştiriciye iletmek için). Kayıtlarda giriş
 // anahtarı ve müşteri bilgisi YOK; sadece gönderilen içerik ve sonuç.
 export function YemeksepetiDispatchLogs() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [accept, setAccept] = useState<{ on: boolean; minutes: number } | null>(null);
   const [logs, setLogs] = useState<DispatchLogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -62,6 +66,7 @@ export function YemeksepetiDispatchLogs() {
     try {
       const s = await getYemeksepetiDispatchState();
       setEnabled(s.enabled);
+      setAccept(s.accept);
       setLogs(s.logs);
     } finally {
       setLoading(false);
@@ -72,6 +77,7 @@ export function YemeksepetiDispatchLogs() {
     void getYemeksepetiDispatchState()
       .then((s) => {
         setEnabled(s.enabled);
+        setAccept(s.accept);
         setLogs(s.logs);
       })
       .finally(() => setLoading(false));
@@ -83,6 +89,19 @@ export function YemeksepetiDispatchLogs() {
     if (!res.ok) {
       setEnabled(!on);
       toast.error("Kaydedilemedi");
+    }
+  };
+
+  const patchAccept = async (patch: { on?: boolean; minutes?: number }) => {
+    if (!accept) return;
+    const prev = accept;
+    setAccept({ ...accept, ...patch });
+    const res = await setYemeksepetiAutoAccept(patch);
+    if (!res.ok) {
+      setAccept(prev);
+      toast.error("Kaydedilemedi");
+    } else if (patch.on !== undefined) {
+      toast.success(patch.on ? "Otomatik kabul açıldı" : "Otomatik kabul kapatıldı");
     }
   };
 
@@ -105,6 +124,47 @@ export function YemeksepetiDispatchLogs() {
   return (
     <div className="mt-4 border-t pt-4">
       <div className="mb-2 flex items-center gap-2">
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <p className="min-w-0 flex-1 text-sm font-semibold">Otomatik kabul</p>
+        <label className="flex cursor-pointer items-center gap-2 text-xs">
+          <Checkbox
+            checked={accept?.on ?? false}
+            disabled={accept === null}
+            onCheckedChange={(v) => void patchAccept({ on: v === true })}
+          />
+          {accept?.on ? "Açık" : "Kapalı"}
+        </label>
+      </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        Yeni Yemeksepeti siparişi gelince kasadaki eklenti siparişi kendisi kabul eder (yaklaşık 20–40
+        sn içinde) ve kasa fişi kendiliğinden basılır. Kasada elle kabul ettiğiniz siparişin fişi basılmaz.
+        Kasada Yemeksepeti paneli ve kasa yazıcı programı açık olmalı.
+        İleri tarihli siparişler elle kabul edilir.
+      </p>
+      {accept?.on && (
+        <div className="mb-4">
+          <p className="mb-1.5 text-xs text-muted-foreground">Müşteriye bildirilen teslim süresi</p>
+          <div className="flex flex-wrap gap-1.5">
+            {ACCEPT_MINUTES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  if (m !== accept.minutes) void patchAccept({ minutes: m });
+                }}
+                className={
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors " +
+                  (m === accept.minutes ? "border-orange-500 bg-orange-500 text-white" : "hover:bg-muted")
+                }
+              >
+                {m === 0 ? "Yemeksepeti önerisi" : `${m} dk`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mb-2 mt-4 flex items-center gap-2 border-t pt-4">
         <Send className="h-4 w-4 shrink-0 text-muted-foreground" />
         <p className="min-w-0 flex-1 text-sm font-semibold">Otomatik &quot;yola çıktı&quot;</p>
         <label className="flex cursor-pointer items-center gap-2 text-xs">
@@ -118,9 +178,7 @@ export function YemeksepetiDispatchLogs() {
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
         Kurye &quot;Yola çıktım&quot; deyince kasadaki eklenti Yemeksepeti&apos;ye &quot;yola
-        çıktı&quot; gönderir. Eklenti v0.7 tek seferde 6 farklı yolu sırayla dener (son çare
-        paneldeki butona kendisi tıklar); tutan yol hatırlanır ve sonra hep o kullanılır.
-        Hiçbiri tutmazsa kasada elle basın — eklenti bastığınız butonu da öğrenir.
+        çıktı&quot; gönderir. Gönderilemezse kayıtta görünür, o zaman kasada elle basın.
       </p>
 
       <div className="mb-2 flex items-center gap-2 text-xs">

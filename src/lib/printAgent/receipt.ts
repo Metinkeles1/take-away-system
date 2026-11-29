@@ -132,6 +132,45 @@ export function buildTrendyolReceipt(
   return out;
 }
 
+// ─── Yemeksepeti kasa fişi ─────────────────────────────────────────────────
+// Sistem siparişi otomatik kabul edince basılır. Düzen Trendyol fişiyle aynı.
+export function buildYemeksepetiReceipt(o: Order, opts: { minutes?: number } = {}): ReceiptLine[] {
+  const out: ReceiptLine[] = [];
+  out.push({ k: "t", x: "YEMEKSEPETİ", s: 4, b: true, a: "c" });
+  out.push({ k: "hr" });
+  out.push({ k: "r", l: `Sipariş #${o.orderCode ?? o.orderNumber}`, r: clock(new Date(o.createdAt)), s: 2, b: true });
+  out.push({ k: "r", l: "Teslimat", r: "Kendi kuryemiz", s: 1 });
+  if (opts.minutes) out.push({ k: "r", l: "Bildirilen süre", r: `${opts.minutes} dk`, s: 1 });
+  out.push({ k: "hr" });
+
+  for (const it of o.items ?? []) {
+    out.push({ k: "r", l: `${it.quantity ?? 1} x ${it.product?.name ?? "Ürün"}`, r: money(it.totalPrice ?? 0), s: 2, b: true });
+    for (const opt of it.options ?? []) out.push({ k: "t", x: `   • ${opt}`, s: 1 });
+    if (it.note?.trim()) out.push({ k: "t", x: `   Not: ${it.note.trim()}`, s: 1, b: true });
+  }
+  out.push({ k: "hr" });
+
+  if (o.notes?.trim()) {
+    out.push({ k: "t", x: "MÜŞTERİ NOTU:", s: 1, b: true });
+    out.push({ k: "t", x: o.notes.trim(), s: 2, b: true });
+    out.push({ k: "hr" });
+  }
+
+  out.push({ k: "t", x: o.customer.name, s: 2, b: true });
+  if (o.customer.phone) out.push({ k: "t", x: `Tel: ${fmtPhone(o.customer.phone)}`, s: 1 });
+  out.push({ k: "t", x: o.customer.address, s: 2 });
+  if (o.customer.addressDetail) out.push({ k: "t", x: o.customer.addressDetail, s: 1, b: true });
+  if (o.customer.district) out.push({ k: "t", x: o.customer.district, s: 1 });
+  out.push({ k: "hr" });
+
+  out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
+  const pay = paymentLines(o.payment.method, o.payment.prepaid, o.payment.mealCardBrand);
+  out.push({ k: "t", x: pay.title, s: 2, b: true, a: "c" });
+  out.push({ k: "t", x: pay.note, s: 1, a: "c" });
+  out.push({ k: "sp" });
+  return out;
+}
+
 // ─── İstasyon fişi (Ocakbaşı / Fırın…) ──────────────────────────────────────
 // Fiyatsız, büyük yazı: usta yalnız kendi ürünlerini görür. Adres/tutar kasa
 // fişinde. Siparişin başka istasyonda da ürünü varsa altta not düşülür ki

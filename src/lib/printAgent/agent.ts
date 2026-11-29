@@ -33,7 +33,15 @@ import {
   type TrendyolPackage,
 } from "@/lib/integrations/trendyol/client";
 import { getTrendyolAccounts } from "@/lib/integrations/trendyol/accounts";
-import { buildPanelReceipt, buildTestReceipt, buildTrendyolReceipt, type ReceiptLine } from "./receipt";
+import {
+  buildPanelReceipt,
+  buildTestReceipt,
+  buildTrendyolReceipt,
+  buildYemeksepetiReceipt,
+  type ReceiptLine,
+} from "./receipt";
+import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
+import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
 import type { CustomerOpenAccounts, Order } from "@/types";
 import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
@@ -204,6 +212,45 @@ export async function queuePanelReceipt(
   });
   await notifyPrintAgents();
   return { ok: true };
+}
+
+// Yemeksepeti: sistem otomatik kabul ettiyse (acceptStatus "sent") kasa fişi
+// BİR KEZ kuyruğa ("ys-<sipariş>:kasa" unique). Kasada elle kabul edilen
+// siparişin fişi basılmaz (kasiyer kendisi basar). İptal / yola çıkmış basılmaz.
+export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<number> {
+  if (!orderIds.length) return 0;
+  await connectDB();
+  if (!(await anyPrintingDevice())) return 0;
+  const docs = await YemeksepetiOrderModel.find({ orderId: { $in: orderIds }, acceptStatus: "sent" }).lean<
+    (YsOrderDoc & { acceptMinutes?: number | null })[]
+  >();
+  let inserted = 0;
+  for (const d of docs) {
+    if (isYsCancelled(d) || d.dispatchedAt) continue;
+    const o = ysDocToOrder(d);
+    if (!o.items.length) continue; // ürünler henüz gelmedi → panel yenilenince tekrar denenir
+    try {
+      const r = await TrendyolAutoJobModel.updateOne(
+        { packageId: `ys-${d.orderId}:kasa` },
+        {
+          $setOnInsert: {
+            kind: "yemeksepeti",
+            orderNumber: o.orderCode ?? String(o.orderNumber),
+            accountName: "Yemeksepeti",
+            packageCreatedAt: o.createdAt,
+            printQueuedAt: new Date(),
+            receipt: buildYemeksepetiReceipt(o, { minutes: d.acceptMinutes ?? undefined }),
+          },
+        },
+        { upsert: true },
+      );
+      if (r.upsertedCount) inserted++;
+    } catch (err) {
+      if ((err as { code?: number }).code !== 11000) throw err; // aynı anda iki istek = zaten kuyrukta
+    }
+  }
+  if (inserted > 0) await notifyPrintAgents();
+  return inserted;
 }
 
 // ─── Program dosyası ────────────────────────────────────────────────────────

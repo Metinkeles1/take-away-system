@@ -2,35 +2,37 @@ import { connectDB } from "@/lib/mongodb";
 import SettingModel from "@/models/Setting";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import YemeksepetiDispatchLogModel from "@/models/YemeksepetiDispatchLog";
+import { queueYemeksepetiReceipts } from "@/lib/printAgent/agent";
 
 // Otomatik "yola çıktı": kurye bizde "Yola çıktım" deyince sipariş kuyruğa
 // girer; kasadaki eklenti kuyruğu alır ve Yemeksepeti panelinin kendi
 // oturumuyla PUT …/deliveries/{oma_id}/state gönderir.
 //
-// İsteğin İÇERİĞİ henüz bilinmiyor (sadece yanıtları gördük: state → CLOSED).
-// Bu yüzden tahmini içerikler sırayla denenir; ilk 2xx'te durulur (iki durum
-// değişikliği üst üste binmesin). Her deneme YemeksepetiDispatchLog'a yazılır.
-// Kasada elle "yola çıktı"ya basılınca eklenti panelin GERÇEK içeriğini öğrenir
-// ("learned") → sonraki siparişlerde ilk o denenir.
+// Canlıda doğrulandı (2026-11-29, eklenti v0.7, #356–#363): içerik
+// {"state":"CLOSED"}, tutan yol "background" (eklentinin arka planından).
+// Diğer yollar yalnız yedek olarak sırada durur. Her deneme
+// YemeksepetiDispatchLog'a yazılır. Kasada elle "yola çıktı"ya basılırsa
+// eklenti panelin gerçek içeriğini yine öğrenir ("learned") ve o kullanılır.
 
 const AUTO_KEY = "ysAutoDispatch"; // aç/kapa (varsayılan açık)
-const PREFERRED_KEY = "ysDispatchPreferred"; // en son tutan içerik adı
+// Otomatik kabul: { on, minutes (0 = Yemeksepeti'nin önerdiği süre), since }
+const ACCEPT_KEY = "ysAutoAccept";
 const LEARNED_KEY = "ysDispatchLearned"; // { body, liveId, orderId, at, headerNames }
 const METHOD_KEY = "ysDispatchMethod"; // en son tutan gönderme YOLU (v0.7)
 const BUTTON_KEY = "ysDispatchButton"; // kasada elle basılan butonun yazısı (v0.7)
 
-// Gönderme yolları (v0.7) — eklenti sırayla dener, ilk tutanda durur; tutan yol
-// kaydedilir ve sonraki işlerde ilk o denenir. Böylece tek denemede hangisinin
-// çalıştığı ortaya çıkar, her gün yeni sürüm gerekmez.
-//   page-exact   → panelin "yola çıktı"da GERÇEKTEN eklediği başlıklarla, sayfadan
-//   background   → eklentinin arka planından (tarayıcı çapraz istek engeli yok)
-//   page-xhr     → panelin kendi XMLHttpRequest'i ile (bot korumasının eki dahil)
-//   page-wrapped → panelin kendi fetch'i ile (bot korumasının eki dahil)
+// Gönderme yolları — eklenti sırayla dener, ilk tutanda durur; tutan yol
+// Setting'e yazılır ve sonraki işlerde ilk o denenir.
+//   background   → eklentinin arka planından — CANLIDA TUTAN YOL (varsayılan ilk)
+//   page-exact   → panelin "yola çıktı"da eklediği başlıklarla, sayfadan
+//   page-xhr     → panelin kendi XMLHttpRequest'i ile
+//   page-wrapped → panelin kendi fetch'i ile
 //   page-fetch   → eski yol (v0.5)
 //   ui-click     → paneldeki "yola çıktı" butonuna eklenti kendisi tıklar
+// Sayfadan yolların hepsi v0.5–v0.7'de "Failed to fetch" ile düştü; yedekte duruyorlar.
 export const DISPATCH_METHODS = [
-  "page-exact",
   "background",
+  "page-exact",
   "page-xhr",
   "page-wrapped",
   "page-fetch",
@@ -45,12 +47,9 @@ const BASE = "https://vendor-api-tr.me.restaurant-partners.com/api/1/deliveries"
 
 export type DispatchVariant = { name: string; body: string };
 
-// Tahminler — en olası önce. (Yanıtta yola çıkınca state = "CLOSED" görüldü.)
-const GUESSES: DispatchVariant[] = [
-  { name: "state-closed", body: JSON.stringify({ state: "CLOSED" }) },
-  { name: "state-dispatched", body: JSON.stringify({ state: "DISPATCHED" }) },
-  { name: "state-picked-up", body: JSON.stringify({ state: "PICKED_UP" }) },
-];
+// Doğrulanmış içerik (elle basışta panel de bunu gönderiyor, 200 + CLOSED).
+// Öğrenilen içerik yoksa (ör. yeni kurulum) bu gönderilir.
+const DEFAULT_VARIANT: DispatchVariant = { name: "state-closed", body: JSON.stringify({ state: "CLOSED" }) };
 
 async function getSetting<T>(key: string): Promise<T | undefined> {
   const doc = await SettingModel.findOne({ key }).lean<{ value?: T }>();
@@ -67,6 +66,186 @@ export async function isAutoDispatchEnabled(): Promise<boolean> {
 export async function setAutoDispatchEnabled(on: boolean) {
   await connectDB();
   await setSetting(AUTO_KEY, on);
+}
+
+// ─── Otomatik kabul ──────────────────────────────────────────────────────────
+// Kasada elle kabulde panel PUT …/state {"state":"ACCEPTED","deliveryTime":N}
+// gönderiyor (kayıtlardan). N = Yemeksepeti'nin önerdiği teslim saati − şimdi
+// (promisedTime; 11 siparişin 9'unda birebir). Aynı kuyruk + "background" yolu
+// kullanılır — ui-click gibi yedek yollar KULLANILMAZ (yanlış butona basmasın).
+// Kabul edilince eklenti ACCEPTED'ı yakalar → kasa fişi + istasyon fişi basılır.
+
+export const ACCEPT_MINUTE_CHOICES = [0, 30, 40, 50, 60] as const; // 0 = öneri
+const ACCEPT_MAX_AGE_MS = 8 * 60 * 1000; // bundan eski yeni sipariş kabul edilmez
+const ACCEPT_FALLBACK_MIN = 40; // öneri yoksa
+
+export type AutoAcceptConfig = { on: boolean; minutes: number; since?: string };
+
+export async function readAutoAccept(): Promise<AutoAcceptConfig> {
+  await connectDB();
+  const v = await getSetting<Partial<AutoAcceptConfig>>(ACCEPT_KEY);
+  return { on: v?.on === true, minutes: typeof v?.minutes === "number" ? v.minutes : 0, since: v?.since };
+}
+
+export async function writeAutoAccept(patch: { on?: boolean; minutes?: number }): Promise<void> {
+  const cur = await readAutoAccept();
+  const next: AutoAcceptConfig = { ...cur };
+  if (typeof patch.on === "boolean") {
+    next.on = patch.on;
+    // Yeni açıldıysa öncesinde gelmiş siparişler kabul edilmesin.
+    if (patch.on && !cur.on) next.since = new Date().toISOString();
+  }
+  if (typeof patch.minutes === "number" && (ACCEPT_MINUTE_CHOICES as readonly number[]).includes(patch.minutes)) {
+    next.minutes = patch.minutes;
+  }
+  await setSetting(ACCEPT_KEY, next);
+}
+
+function acceptMinutes(cfg: AutoAcceptConfig, promisedAt?: Date | null): number {
+  if (cfg.minutes > 0) return cfg.minutes;
+  if (promisedAt) {
+    const m = Math.round((new Date(promisedAt).getTime() - Date.now()) / 60_000);
+    if (m >= 10 && m <= 120) return m;
+  }
+  return ACCEPT_FALLBACK_MIN;
+}
+
+// Eklenti yeni (NEW) canlı sipariş gönderdi → kabul kuyruğuna (bir kez).
+export async function queueAccepts(orderIds: string[]): Promise<void> {
+  if (!orderIds.length) return;
+  const cfg = await readAutoAccept();
+  if (!cfg.on) return;
+  const since = Math.max(cfg.since ? new Date(cfg.since).getTime() : 0, Date.now() - ACCEPT_MAX_AGE_MS);
+  const docs = await YemeksepetiOrderModel.find({
+    orderId: { $in: orderIds },
+    liveState: "NEW",
+    liveId: { $exists: true },
+    acceptStatus: { $exists: false },
+    placedAt: { $gte: new Date(since) },
+  })
+    .select({ orderId: 1, liveId: 1, shortCode: 1, preorder: 1 })
+    .lean();
+  for (const d of docs) {
+    if (d.preorder) continue; // ileri tarihli sipariş → kasada elle
+    const r = await YemeksepetiOrderModel.updateOne(
+      { orderId: d.orderId, acceptStatus: { $exists: false } },
+      { $set: { acceptStatus: "pending", acceptRequestedAt: new Date(), acceptAttempts: 0 } },
+    );
+    if (r.modifiedCount) {
+      await YemeksepetiDispatchLogModel.create({
+        kind: "queued",
+        orderId: d.orderId,
+        liveId: d.liveId ?? undefined,
+        shortCode: d.shortCode ?? undefined,
+        note: "Otomatik kabul sırada",
+      });
+    }
+  }
+}
+
+async function claimAcceptJobs(limit: number): Promise<DispatchJob[]> {
+  const cfg = await readAutoAccept();
+  if (!cfg.on) return [];
+  const now = Date.now();
+  const jobs: DispatchJob[] = [];
+  for (let i = 0; i < limit; i++) {
+    const doc = await YemeksepetiOrderModel.findOneAndUpdate(
+      {
+        acceptStatus: "pending",
+        liveId: { $exists: true },
+        acceptAttempts: { $lt: MAX_ATTEMPTS },
+        $or: [{ acceptLeaseAt: { $exists: false } }, { acceptLeaseAt: { $lt: new Date(now - LEASE_MS) } }],
+      },
+      { $set: { acceptLeaseAt: new Date() }, $inc: { acceptAttempts: 1 } },
+      { returnDocument: "after" },
+    )
+      .select({ orderId: 1, liveId: 1, shortCode: 1, liveState: 1, promisedAt: 1, acceptRequestedAt: 1 })
+      .lean();
+    if (!doc?.liveId) break;
+
+    const stale = !doc.acceptRequestedAt || now - new Date(doc.acceptRequestedAt).getTime() > ACCEPT_MAX_AGE_MS;
+    if (doc.liveState !== "NEW" || stale) {
+      await YemeksepetiOrderModel.updateOne(
+        { orderId: doc.orderId },
+        { $set: { acceptStatus: doc.liveState !== "NEW" ? "skipped" : "failed" }, $unset: { acceptLeaseAt: "" } },
+      );
+      await YemeksepetiDispatchLogModel.create({
+        kind: "skipped",
+        orderId: doc.orderId,
+        liveId: doc.liveId,
+        shortCode: doc.shortCode ?? undefined,
+        note:
+          doc.liveState !== "NEW"
+            ? `Kabul gönderilmedi — sipariş zaten ${doc.liveState ?? "?"}`
+            : "Kabul gönderilemedi (eklenti zamanında almadı) — kasada elle kabul edin",
+      });
+      continue;
+    }
+
+    const minutes = acceptMinutes(cfg, doc.promisedAt);
+    await YemeksepetiOrderModel.updateOne({ orderId: doc.orderId }, { $set: { acceptMinutes: minutes } });
+    jobs.push({
+      orderId: doc.orderId,
+      liveId: doc.liveId,
+      shortCode: doc.shortCode ?? undefined,
+      url: `${BASE}/${encodeURIComponent(doc.liveId)}/state`,
+      method: "PUT",
+      variants: [{ name: "accept", body: JSON.stringify({ state: "ACCEPTED", deliveryTime: minutes }) }],
+      methods: ["background"],
+      putHeaderNames: [],
+      buttonTexts: [],
+    });
+  }
+  return jobs;
+}
+
+// Eklenti başarıyı "CLOSED"a göre ölçer → kabulde sonucu burada yeniden değerlendir.
+async function recordAcceptResult(
+  orderId: string,
+  attempts: AttemptReport[],
+  base: Record<string, unknown>,
+  error?: string,
+): Promise<void> {
+  const judged = attempts.map((a) => {
+    const ok2xx = typeof a.httpStatus === "number" && a.httpStatus >= 200 && a.httpStatus < 300;
+    return { ...a, ok: ok2xx && (!a.responseState || a.responseState === "ACCEPTED") };
+  });
+  if (!judged.length) {
+    await YemeksepetiDispatchLogModel.create({
+      kind: "attempt",
+      ...base,
+      ok: false,
+      note: clip(error, 500) ?? "Kabul: eklenti gönderemedi",
+    });
+  }
+  for (const a of judged) {
+    await YemeksepetiDispatchLogModel.create({
+      kind: "attempt",
+      ...base,
+      ok: a.ok,
+      requestBody: clip(a.body, 2000),
+      httpStatus: typeof a.httpStatus === "number" ? a.httpStatus : undefined,
+      responseState: clip(a.responseState, 60),
+      responseInfo: a.ok ? undefined : clip(a.info, 500),
+      note: "Otomatik kabul",
+      via: clip(a.via, 20),
+    });
+  }
+  if (judged.some((a) => a.ok)) {
+    await YemeksepetiOrderModel.updateOne(
+      { orderId },
+      { $set: { acceptStatus: "sent" }, $unset: { acceptLeaseAt: "" } },
+    );
+    // Kabul tuttu → fiş hemen (panelin yenilenmesini beklemeden).
+    await queueYemeksepetiReceipts([orderId]).catch((err) => console.error("[ys receipt]", err));
+    return;
+  }
+  const doc = await YemeksepetiOrderModel.findOne({ orderId }).select({ acceptAttempts: 1 }).lean();
+  const done = (doc?.acceptAttempts ?? 0) >= MAX_ATTEMPTS;
+  await YemeksepetiOrderModel.updateOne(
+    { orderId },
+    done ? { $set: { acceptStatus: "failed" }, $unset: { acceptLeaseAt: "" } } : { $unset: { acceptLeaseAt: "" } },
+  );
 }
 
 const clip = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : undefined);
@@ -130,7 +309,9 @@ export type DispatchJob = {
 // aynı siparişi iki kez göndermez.
 export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
   await connectDB();
-  if (!(await isAutoDispatchEnabled())) return [];
+  // Kabul önce (yeni sipariş bekletilmesin), sonra "yola çıktı".
+  const acceptJobs = await claimAcceptJobs(limit);
+  if (!(await isAutoDispatchEnabled())) return acceptJobs;
   const now = Date.now();
 
   // Süresi geçenleri kapat (kayda düşsün, kasada elle basılmalı).
@@ -151,12 +332,12 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
     });
   }
 
-  const [preferred, learned, method, button] = await Promise.all([
-    getSetting<string>(PREFERRED_KEY),
+  const [learned, method, button] = await Promise.all([
     getSetting<{ body?: string; liveId?: string; orderId?: string; headerNames?: string[] }>(LEARNED_KEY),
     getSetting<string>(METHOD_KEY),
     getSetting<{ texts?: string[] }>(BUTTON_KEY),
   ]);
+  // Kayıtlı tutan yol ilk; yoksa (yeni kurulum) DISPATCH_METHODS sırası → background ilk.
   const methods = [...DISPATCH_METHODS].sort((a, b) => (a === method ? -1 : b === method ? 1 : 0));
   const putHeaderNames = Array.isArray(learned?.headerNames) ? learned.headerNames.slice(0, 30) : [];
   const buttonTexts = Array.isArray(button?.texts) ? button.texts.slice(0, 5) : [];
@@ -192,11 +373,8 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
       continue;
     }
 
-    // Gerçek içerik öğrenildiyse yalnız o gönderilir (tahminlere gerek yok).
-    const variants: DispatchVariant[] = [];
-    const lv = learnedVariant(learned, doc.liveId, doc.orderId);
-    if (lv) variants.push(lv);
-    else variants.push(...[...GUESSES].sort((a, b) => (a.name === preferred ? -1 : b.name === preferred ? 1 : 0)));
+    // Tek içerik gönderilir: öğrenilen (varsa) ya da doğrulanmış varsayılan.
+    const variants: DispatchVariant[] = [learnedVariant(learned, doc.liveId, doc.orderId) ?? DEFAULT_VARIANT];
 
     jobs.push({
       orderId: doc.orderId,
@@ -210,7 +388,7 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
       buttonTexts,
     });
   }
-  return jobs;
+  return [...acceptJobs, ...jobs];
 }
 
 export type AttemptReport = {
@@ -235,7 +413,7 @@ export async function recordDispatchResult(input: {
   const orderId = clip(input.orderId, 100);
   if (!orderId) return;
   await connectDB();
-  const order = await YemeksepetiOrderModel.findOne({ orderId }).select({ shortCode: 1, liveId: 1 }).lean();
+  const order = await YemeksepetiOrderModel.findOne({ orderId }).select({ shortCode: 1, liveId: 1, acceptStatus: 1, acceptLeaseAt: 1 }).lean();
   if (!order) return;
   const attempts = (Array.isArray(input.attempts) ? input.attempts : []).slice(0, 12);
   const headerNames = (Array.isArray(input.headerNames) ? input.headerNames : [])
@@ -251,6 +429,15 @@ export async function recordDispatchResult(input: {
     headerNames,
     extVersion: clip(input.extVersion, 20),
   };
+
+  // Kabul işi mi? (içerikte ACCEPTED ya da sipariş kabul için kiralanmış)
+  const isAccept =
+    attempts.some((a) => a.variant === "accept" || /"ACCEPTED"/.test(a.body ?? "")) ||
+    (!attempts.length && order.acceptStatus === "pending" && !!order.acceptLeaseAt);
+  if (isAccept) {
+    await recordAcceptResult(orderId, attempts, base, input.error);
+    return;
+  }
 
   if (!attempts.length) {
     await YemeksepetiDispatchLogModel.create({
@@ -280,7 +467,6 @@ export async function recordDispatchResult(input: {
       { orderId },
       { $set: { dispatchStatus: "sent", dispatchVariant: clip(win.variant, 60) }, $unset: { dispatchLeaseAt: "" } },
     );
-    if (win.variant && win.variant !== "learned") await setSetting(PREFERRED_KEY, win.variant);
     if (win.via && (DISPATCH_METHODS as readonly string[]).includes(win.via)) await setSetting(METHOD_KEY, win.via);
   } else {
     // Bir tur daha hakkı varsa pending kalır (kiralama süresi dolunca tekrar alınır).

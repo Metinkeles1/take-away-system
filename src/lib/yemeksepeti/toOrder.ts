@@ -146,7 +146,7 @@ function mapAddress(d: YsOrderDoc): Pick<Order["customer"], "address" | "address
   const street = a.street?.trim() ?? "";
   const building = a.building?.trim() ?? "";
   const line =
-    [street, building ? `No:${building}` : "", a.buildingName?.trim() ?? ""].filter(Boolean).join(" ") ||
+    [street, building ? (/^no\s*[:.]/i.test(building) ? building : `No:${building}`) : "", a.buildingName?.trim() ?? ""].filter(Boolean).join(" ") ||
     a.info?.trim() ||
     "Adres bilgisi yok";
 

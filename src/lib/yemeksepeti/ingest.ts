@@ -3,6 +3,8 @@ import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import YemeksepetiCaptureModel from "@/models/YemeksepetiCapture";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
 import { queueYemeksepetiStations } from "@/lib/printAgent/stations";
+import { queueAccepts } from "@/lib/yemeksepeti/dispatch";
+import { queueYemeksepetiReceipts } from "@/lib/printAgent/agent";
 
 // Eklentiden gelen tek bir yakalama (panelin aldığı bir yanıt).
 export type YsCapture = {
@@ -328,7 +330,11 @@ export async function ingestCaptures(captures: YsCapture[]): Promise<IngestResul
   if (live > 0) await notifyOrdersChanged("yemeksepeti-live").catch(() => {});
   // Mutfak istasyonları açıksa yeni canlı siparişin ocak/fırın fişleri (bir kez).
   if (live > 0) {
+    // Otomatik kabul açıksa yeni (NEW) sipariş kabul kuyruğuna; eklenti gönderir.
+    await queueAccepts(liveIds).catch((err) => console.error("[ys accept]", err));
     await queueYemeksepetiStations(liveIds).catch((err) => console.error("[ys stations]", err));
+    // Otomatik kabul edilen siparişin fişi (kabul anında ürünler eksikse burada tamamlanır; bir kez).
+    await queueYemeksepetiReceipts(liveIds).catch((err) => console.error("[ys receipt]", err));
   }
   return { orders: ops.length, raw: raw.length, ignored };
 }

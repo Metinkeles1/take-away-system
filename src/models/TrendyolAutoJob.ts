@@ -8,6 +8,8 @@ import mongoose, { Schema, type InferSchemaType } from "mongoose";
 // Deneme fişleri de buradan geçer (packageId "test-<cihaz>-<zaman>").
 // Mutfak istasyonu fişleri de (kind "station", packageId "<sipariş>:st:<istasyon>"):
 // panel / Trendyol / Yemeksepeti siparişinin o istasyona düşen ürünleri.
+// Yemeksepeti kasa fişi (kind "yemeksepeti", packageId "ys-<sipariş>:kasa"):
+// sistem siparişi otomatik kabul edince bir kez.
 // Kayıtlar 7 gün sonra kendiliğinden silinir.
 
 const TTL_DAYS = 7;
@@ -15,7 +17,7 @@ const TTL_DAYS = 7;
 const TrendyolAutoJobSchema = new Schema(
   {
     packageId: { type: String, required: true, unique: true },
-    kind: { type: String, enum: ["order", "test", "station", "panel"], default: "order" },
+    kind: { type: String, enum: ["order", "test", "station", "panel", "yemeksepeti"], default: "order" },
     orderNumber: { type: String },
     accountName: { type: String },
     supplierId: { type: String },
@@ -53,7 +55,7 @@ export type TrendyolAutoJobDocument = InferSchemaType<typeof TrendyolAutoJobSche
 
 // Dev hot-reload'da eski şemalı model kalırsa yeni alanlar atılır — yeniden derle.
 const cachedJob = mongoose.models.TrendyolAutoJob as mongoose.Model<unknown> | undefined;
-if (process.env.NODE_ENV !== "production" && cachedJob && !cachedJob.schema.path("printerName")) {
+if (process.env.NODE_ENV !== "production" && cachedJob && !(cachedJob.schema.path("kind") as unknown as { enumValues?: string[] })?.enumValues?.includes("yemeksepeti")) {
   mongoose.deleteModel("TrendyolAutoJob");
 }
 

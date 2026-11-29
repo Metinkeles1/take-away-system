@@ -118,6 +118,15 @@ const YemeksepetiOrderSchema = new Schema(
     dispatchAttempts: { type: Number, default: 0 },
     dispatchVariant: { type: String }, // tutan içeriğin adı
 
+    // --- Otomatik kabul (eklenti Yemeksepeti'ye ACCEPTED gönderir) ---
+    // pending → eklenti alacak · sent → kabul edildi · failed → kasada elle kabul
+    // edilmeli · skipped → gönderilmedi (arada elle kabul/iptal)
+    acceptStatus: { type: String, index: true },
+    acceptRequestedAt: { type: Date },
+    acceptLeaseAt: { type: Date },
+    acceptAttempts: { type: Number, default: 0 },
+    acceptMinutes: { type: Number }, // Yemeksepeti'ye bildirilen teslim süresi (dk)
+
     detailFetchedAt: { type: Date }, // detay (ürünler/fatura) en son ne zaman geldi
     lastSeenAt: { type: Date, default: () => new Date() },
   },
