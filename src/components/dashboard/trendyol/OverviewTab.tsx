@@ -84,6 +84,14 @@ const STATUS_LABEL: Record<
   UnSupplied: { label: "Karşılanamadı",   cssVar: "var(--destructive)" },
 };
 
+// Bankaya fiilen yatacak: kart + yemek kartı neti − kapıda siparişlerin komisyonu
+// (Trendyol kapıda komisyonunu yatıracağından düşer; Gün Sonu ile aynı tanım).
+function bankDeposit(e: TrendyolDashboardStats["earnings"]): number {
+  const d = e.onDelivery;
+  const doorCommission = Math.max((d.customerPaid ?? d.gross) - d.trendyolNet, 0);
+  return e.totalBankNet - doorCommission;
+}
+
 function toDateInputValue(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -271,12 +279,12 @@ export function OverviewTab() {
           />
           <KpiCard
             label="Tahmini Banka Neti"
-            value={stats?.earnings.totalBankNet}
+            value={stats ? bankDeposit(stats.earnings) : undefined}
             valueFormat="currency"
             isLoading={isLoading && !stats}
             icon={TrendingUp}
-            footer="Kart + yemek kartı · kapıda hariç"
-            info="Trendyol/sağlayıcıdan bankana gelen tahmini toplam: Kredi Kartı (settlement'tan GERÇEK) + Yemek Kartı (tahmini, sağlayıcı %10 düşülmüş). Komisyon oranı online kartın gerçek settlement verisinden türetilir. KAPIDA ödemeler bu tutara DAHİL DEĞİLDİR — onları işletme içi cironuzda saydığınız için mükerrer kayıt olmasın diye hariç tutulur. Dağılımı Para Akışı kartında görebilirsiniz."
+            footer="Kart + yemek kartı · kapıda komisyonu düşülü"
+            info="Trendyol/sağlayıcıdan bankana gelen tahmini toplam: Kredi Kartı (settlement'tan GERÇEK) + Yemek Kartı (tahmini, sağlayıcı %10 düşülmüş). Komisyon oranı online kartın gerçek settlement verisinden türetilir. KAPIDA ödemeler bu tutara DAHİL DEĞİLDİR — onları işletme içi cironuzda saydığınız için mükerrer kayıt olmasın diye hariç tutulur; ancak kapıda siparişlerin Trendyol komisyonu bu tutardan düşülür. Dağılımı Para Akışı kartında görebilirsiniz."
           />
           <KpiCard
             label="Ortalama Sepet"
@@ -872,7 +880,7 @@ function MoneyFlow({
           </span>
         </span>
         <span className="text-lg font-bold tabular-nums text-emerald-700">
-          {formatCurrency(earnings.totalBankNet)}
+          {formatCurrency(bankDeposit(earnings))}
         </span>
       </div>
 

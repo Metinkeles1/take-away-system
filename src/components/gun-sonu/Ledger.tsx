@@ -412,12 +412,21 @@ function ReceiptCard({
 
   const paid = cc.customerPaid ?? (fromOrders.count > 0 ? fromOrders.paid : cc.gross);
   const discount = cc.customerPaid != null ? cc.gross - cc.customerPaid : fromOrders.discount;
+  // Köprü, aşağıdaki "Trendyol · bankaya yatacak" satırıyla AYNI rakamda biter:
+  // kredi kartı neti + online yemek kartı neti − kapıda siparişlerin komisyonu.
+  const ty = trendyolNet(report.trendyol);
+  const ticketNet = report.trendyol?.earnings?.ticket?.bankNet ?? 0;
   const steps: Step[] = [
     { label: "Sipariş tutarı (indirimsiz)", amount: paid + discount },
     ...(discount > EPSILON ? [{ label: "Kampanya indirimi", amount: -discount }] : []),
     { label: "Fiş tutarı · müşterinin ödediği", amount: paid, total: true },
     { label: "Trendyol komisyonu", amount: -Math.max(paid - cc.trendyolNet, 0) },
-    { label: "Kredi kartından bankaya", amount: cc.trendyolNet, total: true },
+    { label: "Kredi kartı siparişlerinin neti", amount: cc.bankNet, total: true },
+    ...(ticketNet > EPSILON ? [{ label: "+ Online yemek kartı neti", amount: ticketNet }] : []),
+    ...(ty.doorCommission > EPSILON
+      ? [{ label: "Kapıda siparişlerin komisyonu", amount: -ty.doorCommission }]
+      : []),
+    { label: "Bankaya yatacak (toplam)", amount: ty.bankNet, total: true },
   ];
   return (
     <div
@@ -779,7 +788,7 @@ function ysSubs(ys: NonNullable<EndOfDayReport["yemeksepeti"]>, group: "online" 
 //   2) Para nerede? kasada (kapıda alınanın tamamı) + hesaba yatacak
 //      (online − TÜM kesintiler). 1 ve 2'nin toplamı birebir aynı olmalı.
 function YemeksepetiCard({ report }: { report: EndOfDayReport }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const ys = report.yemeksepeti;
   const n = yemeksepetiNet(ys);
   if (!ys || !n.available) return null;

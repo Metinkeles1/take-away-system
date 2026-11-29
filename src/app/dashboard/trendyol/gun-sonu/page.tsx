@@ -215,11 +215,11 @@ export default function TrendyolGunSonuPage() {
                   <Skeleton className="h-10 w-36" />
                 ) : (
                   <p className="text-3xl font-bold tabular-nums tracking-tight text-emerald-700">
-                    {formatCurrency(e?.totalBankNet ?? 0)}
+                    {formatCurrency((e?.totalBankNet ?? 0) - doorCommission)}
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Kart + yemek kartı · kapıda hariç
+                  Kart + yemek kartı · kapıda komisyonu düşülü
                   {e && e.onDelivery.count > 0 && (
                     <> · kapıda dahil {formatCurrency(withDoor)}</>
                   )}
