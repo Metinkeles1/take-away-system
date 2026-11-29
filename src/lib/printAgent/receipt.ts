@@ -1,33 +1,54 @@
-// Kasadaki yazıcı programının bastığı Trendyol fişi. Sunucu fişi SATIR listesi
+// Kasadaki yazıcı programının bastığı fişler. Sunucu fişi SATIR listesi
 // olarak üretir, program sadece çizer → fiş düzeni değişince programa dokunmak
 // gerekmez. Satır tipleri (agents/trendyol-yazici/agent.ps1 ile aynı sözleşme):
-//   { k: "t",  x: metin, s: boyut, b: kalın, a: "l" | "c" | "r" }
-//   { k: "r",  l: sol metin, r: sağ metin, s, b }   (ürün + fiyat gibi)
-//   { k: "hr" }                                      (kesik çizgi)
-//   { k: "sp" }                                      (boşluk)
-// Boyut (s): 1 normal · 2 orta · 3 büyük · 4 çok büyük.
+//   { k: "t",  x: metin, s: boyut, b: kalın, a: "l" | "c" | "r", box: çerçeve }
+//   { k: "r",  l: sol metin, r: sağ metin, s, b }    (etiket + tutar gibi)
+//   { k: "r3", c: [ürün, adet, tutar], s, b, u: alt çizgi, x: eski program için düz metin }
+//   { k: "hr", solid: düz çizgi, w: kalınlık }      (varsayılan: ince kesik çizgi)
+//   { k: "sp", h? }                                  (boşluk; h = yükseklik)
+// Boyut (s): 1 normal · 2 orta · 3 büyük · 4 çok büyük. Ayrıca pt (tam punto) ve
+// f: "m" (Consolas, panel fişiyle aynı yazı) verilebilir; eski program bunları
+// bilmez, s'ye düşer.
 
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
 import { lineCustomization } from "@/lib/integrations/trendyol/packageUtils";
 import type { CustomerOpenAccounts, Order } from "@/types";
 
+type Size = 1 | 2 | 3 | 4;
+type Font = { pt?: number; f?: "m" };
+
 export type ReceiptLine =
-  | { k: "t"; x: string; s?: 1 | 2 | 3 | 4; b?: boolean; a?: "l" | "c" | "r" }
-  | { k: "r"; l: string; r: string; s?: 1 | 2 | 3 | 4; b?: boolean }
-  | { k: "hr" }
-  | { k: "sp" };
+  | ({ k: "t"; x: string; s?: Size; b?: boolean; a?: "l" | "c" | "r"; box?: boolean } & Font)
+  | ({ k: "r"; l: string; r: string; s?: Size; b?: boolean } & Font)
+  | ({ k: "r3"; c: [string, string, string]; x: string; s?: Size; b?: boolean; u?: boolean } & Font)
+  | { k: "hr"; solid?: boolean; w?: number }
+  | { k: "sp"; h?: number };
 
 const TZ = "Europe/Istanbul";
 
 const money = (n: number) =>
   `${n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 
+// Ürün tablosundaki tutar: "TL" yok → ürün adına yer kalsın.
+const price = (n: number) =>
+  n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const clock = (d: Date) =>
   d.toLocaleString("tr-TR", {
     timeZone: TZ,
     day: "2-digit",
     month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const fullClock = (d: Date) =>
+  d.toLocaleString("tr-TR", {
+    timeZone: TZ,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -41,26 +62,131 @@ const BRAND: Record<string, string> = {
   tokenflex: "Tokenflex",
 };
 
-function paymentLines(
-  method: string,
-  prepaid: boolean | undefined,
-  brand: string | undefined,
-): { title: string; note: string } {
-  const b = brand ? ` (${BRAND[brand] ?? brand})` : "";
-  if (prepaid) {
-    return {
-      title: method === "meal_card" ? `ONLİNE ÖDENDİ · Yemek kartı${b}` : "ONLİNE ÖDENDİ",
-      note: "Kapıda tahsilat YOK",
-    };
-  }
-  if (method === "card") return { title: "KAPIDA KREDİ KARTI", note: "POS cihazı götürün" };
-  if (method === "meal_card") return { title: `KAPIDA YEMEK KARTI${b}`, note: "Tahsil edilecek" };
-  return { title: "KAPIDA NAKİT", note: "Tahsil edilecek" };
+// Ödeme kutusu: sadece yöntem. "Tahsil et" vb. yazılmaz, yöntem yeterince açık.
+function paymentTitle(method: string, prepaid: boolean | undefined, brand: string | undefined): string {
+  if (prepaid) return "ONLİNE ÖDENDİ";
+  const b = brand ? ` · ${BRAND[brand] ?? brand}` : "";
+  if (method === "card") return "KAPIDA KREDİ KARTI";
+  if (method === "meal_card") return `KAPIDA YEMEK KARTI${b}`;
+  return "KAPIDA NAKİT";
 }
 
-function deliveryLabel(p: TrendyolPackage): string {
-  if (p.storePickupSelected) return "Gel-al (müşteri alacak)";
-  return p.deliveryType === "GO" ? "Trendyol kuryesi" : "Kendi kuryemiz";
+// ─── Platform kasa fişi (Trendyol / Yemeksepeti) ───────────────────────────
+// Panel fişimizin (ThermalReceipt) tarzı: Consolas, küçük punto, çerçeveli
+// kutular. Okuma sırası işe göre: ödeme → not → adres → ürünler → toplam.
+// Punto değerleri panel fişindeki px'lerin karşılığı (13px · 11px · 15px · 17px).
+const N = 9.75; // normal
+const SM = 8.25; // küçük (başlık, dipnot)
+const MD = 11.25; // adres, fiş başlığı
+const LG = 12.75; // toplam
+
+const fallbackSize = (pt: number): Size => (pt >= LG ? 3 : pt >= MD ? 2 : 1);
+
+const T = (x: string, pt: number, o: { b?: boolean; a?: "l" | "c" | "r"; box?: boolean } = {}): ReceiptLine => ({
+  k: "t",
+  x,
+  pt,
+  f: "m",
+  s: fallbackSize(pt),
+  ...o,
+});
+
+const R = (l: string, r: string, pt: number, b?: boolean): ReceiptLine => ({
+  k: "r",
+  l,
+  r,
+  pt,
+  f: "m",
+  s: fallbackSize(pt),
+  b,
+});
+
+const R3 = (c: [string, string, string], pt: number, o: { b?: boolean; u?: boolean } = {}): ReceiptLine => ({
+  k: "r3",
+  c,
+  x: `${c[1]} ${c[0]}  ${c[2]}`,
+  pt,
+  f: "m",
+  s: fallbackSize(pt),
+  ...o,
+});
+
+interface PlatformItem {
+  qty: number;
+  name: string;
+  total: number;
+  details: string[];
+  removed: string[];
+  note?: string;
+}
+
+interface PlatformReceipt {
+  title: string; // "TRENDYOL · KONAK KEBAP" · "YEMEKSEPETİ"
+  warning?: { title: string; lines: string[] }; // otomatik kabul edilemedi vb.
+  number: string;
+  createdAt: Date;
+  payment: string;
+  pickup?: boolean;
+  notes?: string;
+  customer: { name?: string; phone?: string; address?: string; detail?: string; district?: string; pin?: string };
+  items: PlatformItem[];
+  subtotal?: number;
+  discount?: { label: string; amount: number };
+  deliveryFee?: number;
+  total: number;
+}
+
+function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
+  const out: ReceiptLine[] = [];
+  out.push(T(d.title.toLocaleUpperCase("tr"), MD, { b: true, a: "c" }));
+  out.push({ k: "hr", solid: true });
+
+  if (d.warning) {
+    out.push(T(d.warning.title, N, { b: true, a: "c", box: true }));
+    for (const l of d.warning.lines) out.push(T(l, SM, { a: "c" }));
+  }
+
+  out.push(R(`Sipariş #${d.number}`, clock(d.createdAt), N, true));
+  out.push(T(d.payment, N, { b: true, a: "c", box: true }));
+  if (d.pickup) out.push(T("GEL-AL · Müşteri gelip alacak", N, { b: true, a: "c" }));
+  if (d.notes?.trim()) out.push(T(`NOT: ${d.notes.trim()}`, N, { b: true, box: true }));
+
+  // Adres — kuryenin aradığı bilgi, fişte büyütülen tek yer.
+  const c = d.customer;
+  out.push({ k: "hr" });
+  out.push(T(d.pickup ? "MÜŞTERİ" : "TESLİMAT ADRESİ", SM, { b: true }));
+  if (!d.pickup && c.address) out.push(T(c.address, MD, { b: true }));
+  const sub = d.pickup ? [] : [c.detail, c.district].filter(Boolean);
+  if (sub.length) out.push(T(sub.join(" · "), N));
+  if (c.name || c.phone) out.push(R(c.name ?? "", c.phone ?? "", N, true));
+  if (c.pin) out.push(T(`Arama kodu: ${c.pin}`, SM));
+
+  // Ürünler — panel fişindeki gibi ÜRÜN / AD / TUTAR tablosu.
+  out.push({ k: "hr" });
+  out.push(T("SİPARİŞ", SM, { b: true }));
+  out.push(R3(["ÜRÜN", "AD", "TUTAR"], SM, { b: true, u: true }));
+  for (const it of d.items) {
+    out.push(R3([it.name, `x${it.qty}`, price(it.total)], N, { b: true }));
+    // Seçimler kalın: ince yazı termal yazıcıda silik çıkıyordu.
+    if (it.details.length) out.push(T(`  ${it.details.join(", ")}`, N, { b: true }));
+    if (it.removed.length) {
+      out.push(T(`  – ${it.removed.map((r) => r.toLocaleUpperCase("tr")).join(", ")} İSTEMİYOR`, N, { b: true }));
+    }
+    if (it.note) out.push(T(`  Not: ${it.note}`, N, { b: true }));
+  }
+
+  // Toplam — ara kalemler yalnız toplamdan farklıysa.
+  out.push({ k: "hr", solid: true });
+  const hasBreakdown = !!d.discount?.amount || !!d.deliveryFee;
+  if (hasBreakdown && d.subtotal != null) out.push(R("Ara toplam", price(d.subtotal), SM));
+  if (d.discount?.amount) out.push(R(d.discount.label, `-${price(d.discount.amount)}`, SM));
+  if (d.deliveryFee) out.push(R("Teslimat", price(d.deliveryFee), SM));
+  if (hasBreakdown) out.push({ k: "hr", solid: true, w: 2 });
+  out.push(R("TOPLAM", money(d.total), LG, true));
+  out.push({ k: "sp", h: 6 });
+  out.push(T(`Basıldı ${fullClock(new Date())}`, SM, { a: "c" }));
+  out.push({ k: "sp", h: 12 });
+  return out;
 }
 
 export function buildTrendyolReceipt(
@@ -68,107 +194,76 @@ export function buildTrendyolReceipt(
   opts: { accountName: string; accepted: boolean; prepMinutes?: number; acceptError?: string },
 ): ReceiptLine[] {
   const o = mapTrendyolPackageToOrder(p);
-  const out: ReceiptLine[] = [];
-
-  // İşletme adı en üstte, en büyük — birden çok işletmede fiş karışmasın.
-  out.push({ k: "t", x: opts.accountName.toLocaleUpperCase("tr"), s: 4, b: true, a: "c" });
-  out.push({ k: "t", x: "TRENDYOL YEMEK", s: 2, b: true, a: "c" });
-  out.push({ k: "hr" });
-
-  if (!opts.accepted) {
-    out.push({ k: "t", x: "!!! OTOMATİK KABUL EDİLEMEDİ !!!", s: 2, b: true, a: "c" });
-    out.push({ k: "t", x: "Trendyol ekranından elle kabul edin.", s: 1, b: true, a: "c" });
-    if (opts.acceptError) out.push({ k: "t", x: opts.acceptError.slice(0, 160), s: 1, a: "c" });
-    out.push({ k: "hr" });
-  }
-
-  out.push({ k: "r", l: `Sipariş #${p.orderNumber}`, r: clock(new Date(p.packageCreationDate)), s: 2, b: true });
-  out.push({ k: "r", l: "Teslimat", r: deliveryLabel(p), s: 1 });
-  if (opts.accepted && opts.prepMinutes) {
-    out.push({ k: "r", l: "Hazırlık süresi", r: `${opts.prepMinutes} dk`, s: 1 });
-  }
-  out.push({ k: "hr" });
-
-  // Ürünler — miktar × ad, sağda satır toplamı; altında seçim/ekstra/çıkarılan.
-  for (const line of p.lines) {
-    const qty = line.items?.length || 1;
-    const unit = line.unitSellingPrice ?? line.price ?? 0;
-    out.push({ k: "r", l: `${qty} x ${line.name}`, r: money(unit * qty), s: 2, b: true });
-    const c = lineCustomization(line);
-    for (const m of c.modifiers) {
-      out.push({ k: "t", x: `   • ${m.name}${m.price ? ` (+${money(m.price)})` : ""}`, s: 1 });
-    }
-    for (const e of c.extras) {
-      out.push({ k: "t", x: `   + ${e.name}${e.price ? ` (+${money(e.price)})` : ""}`, s: 1 });
-    }
-    for (const r of c.removed) {
-      out.push({ k: "t", x: `   – ${r} İSTEMİYOR`, s: 1, b: true });
-    }
-  }
-  out.push({ k: "hr" });
-
-  if (o.notes) {
-    out.push({ k: "t", x: "MÜŞTERİ NOTU:", s: 1, b: true });
-    out.push({ k: "t", x: o.notes, s: 2, b: true });
-    out.push({ k: "hr" });
-  }
-
-  out.push({ k: "t", x: o.customer.name, s: 2, b: true });
-  if (o.customer.phone) out.push({ k: "t", x: `Tel: ${o.customer.phone}`, s: 1 });
-  if (o.callPin) out.push({ k: "t", x: `Arama kodu: ${o.callPin}`, s: 1 });
-  if (!p.storePickupSelected) {
-    out.push({ k: "t", x: o.customer.address, s: 2 });
-    if (o.customer.addressDetail) out.push({ k: "t", x: o.customer.addressDetail, s: 1, b: true });
-    if (o.customer.district) out.push({ k: "t", x: o.customer.district, s: 1 });
-  }
-  out.push({ k: "hr" });
-
-  out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
-  const pay = paymentLines(o.payment.method, o.payment.prepaid, o.payment.mealCardBrand);
-  out.push({ k: "t", x: pay.title, s: 2, b: true, a: "c" });
-  out.push({ k: "t", x: pay.note, s: 1, a: "c" });
-  out.push({ k: "sp" });
-
-  return out;
+  return buildPlatformReceipt({
+    title: `TRENDYOL · ${opts.accountName}`,
+    warning: opts.accepted
+      ? undefined
+      : {
+          title: "!!! OTOMATİK KABUL EDİLEMEDİ !!!",
+          lines: ["Trendyol ekranından elle kabul edin.", ...(opts.acceptError ? [opts.acceptError.slice(0, 160)] : [])],
+        },
+    number: String(p.orderNumber),
+    createdAt: new Date(p.packageCreationDate),
+    payment: paymentTitle(o.payment.method, o.payment.prepaid, o.payment.mealCardBrand),
+    pickup: !!p.storePickupSelected,
+    notes: o.notes,
+    customer: {
+      name: o.customer.name,
+      phone: o.customer.phone,
+      address: o.customer.address,
+      detail: o.customer.addressDetail,
+      district: o.customer.district,
+      pin: o.callPin,
+    },
+    items: p.lines.map((line) => {
+      const qty = line.items?.length || 1;
+      const c = lineCustomization(line);
+      return {
+        qty,
+        name: line.name,
+        total: (line.unitSellingPrice ?? line.price ?? 0) * qty,
+        details: [
+          ...c.modifiers.map((m) => `${m.name}${m.price ? ` (+${price(m.price)})` : ""}`),
+          ...c.extras.map((e) => `+ ${e.name}${e.price ? ` (+${price(e.price)})` : ""}`),
+        ],
+        removed: c.removed,
+      };
+    }),
+    total: o.total,
+  });
 }
 
 // ─── Yemeksepeti kasa fişi ─────────────────────────────────────────────────
 // Sistem siparişi otomatik kabul edince basılır. Düzen Trendyol fişiyle aynı.
-export function buildYemeksepetiReceipt(o: Order, opts: { minutes?: number } = {}): ReceiptLine[] {
-  const out: ReceiptLine[] = [];
-  out.push({ k: "t", x: "YEMEKSEPETİ", s: 4, b: true, a: "c" });
-  out.push({ k: "hr" });
-  out.push({ k: "r", l: `Sipariş #${o.orderCode ?? o.orderNumber}`, r: clock(new Date(o.createdAt)), s: 2, b: true });
-  out.push({ k: "r", l: "Teslimat", r: "Kendi kuryemiz", s: 1 });
-  if (opts.minutes) out.push({ k: "r", l: "Bildirilen süre", r: `${opts.minutes} dk`, s: 1 });
-  out.push({ k: "hr" });
-
-  for (const it of o.items ?? []) {
-    out.push({ k: "r", l: `${it.quantity ?? 1} x ${it.product?.name ?? "Ürün"}`, r: money(it.totalPrice ?? 0), s: 2, b: true });
-    for (const opt of it.options ?? []) out.push({ k: "t", x: `   • ${opt}`, s: 1 });
-    if (it.note?.trim()) out.push({ k: "t", x: `   Not: ${it.note.trim()}`, s: 1, b: true });
-  }
-  out.push({ k: "hr" });
-
-  if (o.notes?.trim()) {
-    out.push({ k: "t", x: "MÜŞTERİ NOTU:", s: 1, b: true });
-    out.push({ k: "t", x: o.notes.trim(), s: 2, b: true });
-    out.push({ k: "hr" });
-  }
-
-  out.push({ k: "t", x: o.customer.name, s: 2, b: true });
-  if (o.customer.phone) out.push({ k: "t", x: `Tel: ${fmtPhone(o.customer.phone)}`, s: 1 });
-  out.push({ k: "t", x: o.customer.address, s: 2 });
-  if (o.customer.addressDetail) out.push({ k: "t", x: o.customer.addressDetail, s: 1, b: true });
-  if (o.customer.district) out.push({ k: "t", x: o.customer.district, s: 1 });
-  out.push({ k: "hr" });
-
-  out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
-  const pay = paymentLines(o.payment.method, o.payment.prepaid, o.payment.mealCardBrand);
-  out.push({ k: "t", x: pay.title, s: 2, b: true, a: "c" });
-  out.push({ k: "t", x: pay.note, s: 1, a: "c" });
-  out.push({ k: "sp" });
-  return out;
+export function buildYemeksepetiReceipt(o: Order): ReceiptLine[] {
+  return buildPlatformReceipt({
+    title: "YEMEKSEPETİ",
+    number: String(o.orderCode ?? o.orderNumber),
+    createdAt: new Date(o.createdAt),
+    payment: paymentTitle(o.payment.method, o.payment.prepaid, o.payment.mealCardBrand),
+    notes: o.notes,
+    customer: {
+      name: o.customer.name,
+      phone: o.customer.phone ? fmtPhone(o.customer.phone) : undefined,
+      address: o.customer.address,
+      detail: o.customer.addressDetail,
+      district: o.customer.district,
+    },
+    items: (o.items ?? []).map((it) => ({
+      qty: it.quantity ?? 1,
+      name: it.product?.name ?? "Ürün",
+      total: it.totalPrice ?? 0,
+      details: it.options ?? [],
+      removed: [],
+      note: it.note?.trim() || undefined,
+    })),
+    subtotal: o.subtotal,
+    discount: o.discount?.amount
+      ? { label: o.discount.type === "percent" ? `İndirim (%${o.discount.value})` : "İndirim", amount: o.discount.amount }
+      : undefined,
+    deliveryFee: o.deliveryFee,
+    total: o.total,
+  });
 }
 
 // ─── İstasyon fişi (Ocakbaşı / Fırın…) ──────────────────────────────────────

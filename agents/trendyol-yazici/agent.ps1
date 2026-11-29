@@ -126,26 +126,44 @@ function Play-Alert {
 
 # --- Yazdirma ----------------------------------------------------------------
 # Sunucudan gelen satirlar (lib/printAgent/receipt.ts ile ayni sozlesme):
-#   k=t  metin  (x, s=1..4 boyut, b=kalin, a=l/c/r hiza)
-#   k=r  sol+sag (l, r, s, b)
-#   k=hr kesik cizgi   k=sp bosluk
-# Windows yazici surucusuyle cizilir -> Turkce karakter sorunu olmaz.
+#   k=t   metin  (x, s=1..4 boyut, b=kalin, a=l/c/r hiza, box=cerceve)
+#   k=r   sol+sag (l, r, s, b)
+#   k=r3  urun / adet / tutar tablosu (c=[3 metin], s, b, u=alt cizgi)
+#   k=hr  ayirici cizgi (varsayilan ince kesik; solid=duz, w=kalinlik)
+#   k=sp  bosluk (h=yukseklik, yoksa 22)
+# Her satirda istege bagli: pt=tam punto (s yerine), f=m -> Consolas.
+# Olculer yuzde-inc (1/100 inc). Windows yazici surucusuyle cizilir -> Turkce sorunsuz.
 
 $script:FontPt = @{ 1 = 9; 2 = 11; 3 = 14; 4 = 18 }
+$script:BoxPad = [single]5
+$script:BoxGap = [single]3
+$script:ColQty = [single]35    # ~9 mm
+$script:ColPrice = [single]71  # ~18 mm
+$script:ColGap = [single]6
 
 function Get-Font($line) {
-  $size = 1
-  if ($line.s) { $size = [int]$line.s }
+  $pt = [single]$script:FontPt[1]
+  if ($line.s) { $pt = [single]$script:FontPt[[int]$line.s] }
+  if ($line.pt) { $pt = [single]$line.pt }
+  $family = 'Arial'
+  if ($line.f -eq 'm') { $family = 'Consolas' }
   $style = [System.Drawing.FontStyle]::Regular
   if ($line.b) { $style = [System.Drawing.FontStyle]::Bold }
-  return New-Object System.Drawing.Font('Arial', [single]$script:FontPt[$size], $style)
+  return New-Object System.Drawing.Font($family, $pt, $style)
+}
+
+function New-Align([string]$a) {
+  $fmt = New-Object System.Drawing.StringFormat
+  if ($a -eq 'c') { $fmt.Alignment = [System.Drawing.StringAlignment]::Center }
+  elseif ($a -eq 'r') { $fmt.Alignment = [System.Drawing.StringAlignment]::Far }
+  return $fmt
 }
 
 function Print-Receipt([string]$printer, $lines) {
   $doc = New-Object System.Drawing.Printing.PrintDocument
   $doc.PrinterSettings.PrinterName = $printer
   if (-not $doc.PrinterSettings.IsValid) { throw "Yazici bulunamadi: $printer" }
-  $doc.DocumentName = 'Trendyol Fis'
+  $doc.DocumentName = 'Kasa Fis'
   $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
   $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
 
@@ -168,9 +186,11 @@ function Print-Receipt([string]$printer, $lines) {
     while ($script:PIndex -lt $script:PLines.Count) {
       $line = $script:PLines[$script:PIndex]
       $h = [single]0
+      $font = $null
+      $nameW = [single]0
       switch ($line.k) {
         'hr' { $h = 14 }
-        'sp' { $h = 22 }
+        'sp' { $h = 22; if ($line.h) { $h = [single]$line.h } }
         default {
           $font = Get-Font $line
           if ($line.k -eq 'r') {
@@ -178,18 +198,30 @@ function Print-Receipt([string]$printer, $lines) {
             $lw = [single]([Math]::Max(40, $width - $rw - 6))
             $lh = $g.MeasureString([string]$line.l, $font, [int]$lw).Height
             $h = [single]([Math]::Max($lh, $font.GetHeight($g)))
+          } elseif ($line.k -eq 'r3') {
+            $nameW = [single]([Math]::Max(60, $width - $script:ColQty - $script:ColPrice - 2 * $script:ColGap))
+            $h = [single]([Math]::Max($g.MeasureString([string]$line.c[0], $font, [int]$nameW).Height, $font.GetHeight($g)))
+            if ($line.u) { $h += 5 }
+          } elseif ($line.box) {
+            $inner = [single]($width - 2 * $script:BoxPad)
+            $h = $g.MeasureString([string]$line.x, $font, [int]$inner).Height + 2 * $script:BoxPad + 2 * $script:BoxGap
           } else {
             $h = $g.MeasureString([string]$line.x, $font, [int]$width).Height
           }
         }
       }
       # Sayfa doldu (rulo olmayan surucu) -> sonraki sayfada devam.
-      if ($y + $h -gt $bottom -and $y -gt 10) { $e.HasMorePages = $true; return }
+      if ($y + $h -gt $bottom -and $y -gt 10) {
+        if ($font) { $font.Dispose() }
+        $e.HasMorePages = $true; return
+      }
 
       switch ($line.k) {
         'hr' {
-          $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 1)
-          $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
+          $w = 1
+          if ($line.w) { $w = [single]$line.w }
+          $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, $w)
+          if (-not $line.solid) { $pen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash }
           $g.DrawLine($pen, $x, $y + 7, $x + $width, $y + 7)
           $pen.Dispose()
         }
@@ -199,17 +231,39 @@ function Print-Receipt([string]$printer, $lines) {
           $lw = [single]([Math]::Max(40, $width - $rw - 6))
           $g.DrawString([string]$line.l, $font, $brush, (New-Object System.Drawing.RectangleF($x, $y, $lw, $h)))
           $g.DrawString([string]$line.r, $font, $brush, [single]($x + $width - $rw), $y)
-          $font.Dispose()
+        }
+        'r3' {
+          $qx = [single]($x + $nameW + $script:ColGap)
+          $px = [single]($qx + $script:ColQty + $script:ColGap)
+          $g.DrawString([string]$line.c[0], $font, $brush, (New-Object System.Drawing.RectangleF($x, $y, $nameW, $h)))
+          $fc = New-Align 'c'
+          $g.DrawString([string]$line.c[1], $font, $brush, (New-Object System.Drawing.RectangleF($qx, $y, $script:ColQty, $h)), $fc)
+          $fc.Dispose()
+          $fr = New-Align 'r'
+          $g.DrawString([string]$line.c[2], $font, $brush, (New-Object System.Drawing.RectangleF($px, $y, $script:ColPrice, $h)), $fr)
+          $fr.Dispose()
+          if ($line.u) {
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 1)
+            $g.DrawLine($pen, $x, $y + $h - 2, $x + $width, $y + $h - 2)
+            $pen.Dispose()
+          }
         }
         default {
-          $fmt = New-Object System.Drawing.StringFormat
-          if ($line.a -eq 'c') { $fmt.Alignment = [System.Drawing.StringAlignment]::Center }
-          elseif ($line.a -eq 'r') { $fmt.Alignment = [System.Drawing.StringAlignment]::Far }
-          $g.DrawString([string]$line.x, $font, $brush, (New-Object System.Drawing.RectangleF($x, $y, $width, $h)), $fmt)
+          $fmt = New-Align ([string]$line.a)
+          if ($line.box) {
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 2)
+            $bh = [single]($h - 2 * $script:BoxGap)
+            $g.DrawRectangle($pen, [single]($x + 1), [single]($y + $script:BoxGap), [single]($width - 2), [single]$bh)
+            $pen.Dispose()
+            $rect = New-Object System.Drawing.RectangleF(($x + $script:BoxPad), ($y + $script:BoxGap + $script:BoxPad), ($width - 2 * $script:BoxPad), ($bh - 2 * $script:BoxPad))
+            $g.DrawString([string]$line.x, $font, $brush, $rect, $fmt)
+          } else {
+            $g.DrawString([string]$line.x, $font, $brush, (New-Object System.Drawing.RectangleF($x, $y, $width, $h)), $fmt)
+          }
           $fmt.Dispose()
-          $font.Dispose()
         }
       }
+      if ($font) { $font.Dispose() }
       $y += $h
       $script:PIndex++
     }

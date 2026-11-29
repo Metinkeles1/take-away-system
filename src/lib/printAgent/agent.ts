@@ -239,7 +239,7 @@ export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<numb
             accountName: "Yemeksepeti",
             packageCreatedAt: o.createdAt,
             printQueuedAt: new Date(),
-            receipt: buildYemeksepetiReceipt(o, { minutes: d.acceptMinutes ?? undefined }),
+            receipt: buildYemeksepetiReceipt(o),
           },
         },
         { upsert: true },
