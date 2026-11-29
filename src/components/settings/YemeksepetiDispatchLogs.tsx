@@ -20,6 +20,17 @@ const KIND_LABEL: Record<string, string> = {
   skipped: "Gönderilmedi",
 };
 
+// Gönderme yolları (eklenti v0.7) — kayıtta okunur ad.
+const VIA_LABEL: Record<string, string> = {
+  page: "sayfadan",
+  background: "arka plandan",
+  "page-exact": "panelin başlıklarıyla",
+  "page-xhr": "panelin XHR'ı ile",
+  "page-wrapped": "panelin fetch'i ile",
+  "page-fetch": "eski yol",
+  "ui-click": "butona tıklayarak",
+};
+
 function rowTone(r: DispatchLogRow): string {
   if (r.kind === "attempt") return r.ok ? "bg-emerald-500" : "bg-rose-500";
   if (r.kind === "learned") return "bg-sky-500";
@@ -89,6 +100,7 @@ export function YemeksepetiDispatchLogs() {
   const okCount = logs.filter((l) => l.kind === "attempt" && l.ok).length;
   const failCount = logs.filter((l) => l.kind === "attempt" && !l.ok).length;
   const learned = logs.some((l) => l.kind === "learned" && l.responseState === "CLOSED");
+  const winner = logs.find((l) => l.kind === "attempt" && l.ok && l.via)?.via;
 
   return (
     <div className="mt-4 border-t pt-4">
@@ -106,15 +118,18 @@ export function YemeksepetiDispatchLogs() {
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
         Kurye &quot;Yola çıktım&quot; deyince kasadaki eklenti Yemeksepeti&apos;ye &quot;yola
-        çıktı&quot; gönderir. Deneme aşamasında: tutmazsa aşağıya kaydedilir, kasada elle
-        basmak gerekir. Kasada elle basıldığında da eklenti doğru biçimi öğrenir.
+        çıktı&quot; gönderir. Eklenti v0.7 tek seferde 6 farklı yolu sırayla dener (son çare
+        paneldeki butona kendisi tıklar); tutan yol hatırlanır ve sonra hep o kullanılır.
+        Hiçbiri tutmazsa kasada elle basın — eklenti bastığınız butonu da öğrenir.
       </p>
 
       <div className="mb-2 flex items-center gap-2 text-xs">
         <span className="min-w-0 flex-1 text-muted-foreground">
           {logs.length === 0
             ? "Henüz kayıt yok."
-            : `${okCount} başarılı · ${failCount} başarısız${learned ? " · doğru biçim öğrenildi" : ""}`}
+            : `${okCount} başarılı · ${failCount} başarısız${learned ? " · doğru biçim öğrenildi" : ""}${
+                winner ? ` · tutan yol: ${VIA_LABEL[winner] ?? winner}` : ""
+              }`}
         </span>
         <Button variant="outline" size="sm" className="h-8" onClick={() => void load()}>
           <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
@@ -146,7 +161,7 @@ export function YemeksepetiDispatchLogs() {
                   <p className="text-muted-foreground">
                     {[
                       r.note,
-                      r.via ? (r.via === "background" ? "arka plandan" : "sayfadan") : null,
+                      r.via ? (VIA_LABEL[r.via] ?? r.via) : null,
                       r.extVersion ? `eklenti v${r.extVersion}` : null,
                       r.httpStatus != null ? `HTTP ${r.httpStatus}` : null,
                       r.responseState ? `durum: ${r.responseState}` : null,
@@ -155,6 +170,11 @@ export function YemeksepetiDispatchLogs() {
                       .join(" · ")}
                   </p>
                 )}
+                {r.clickTexts?.length ? (
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Tıklanan: {r.clickTexts.map((t) => `"${t}"`).join(" → ")}
+                  </p>
+                ) : null}
                 {r.requestBody && (
                   <p className="mt-0.5 break-all font-mono text-[11px] text-foreground/80">{r.requestBody}</p>
                 )}

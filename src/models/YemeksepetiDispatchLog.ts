@@ -30,7 +30,8 @@ const YemeksepetiDispatchLogSchema = new Schema(
     responseInfo: { type: String }, // hata mesajı vb. (≤ 500 karakter, PII'siz)
     headerNames: { type: [String], default: undefined }, // eklentinin eklediği başlık ADLARI
     note: { type: String },
-    via: { type: String }, // page | background — isteğin gittiği yol (v0.6+)
+    via: { type: String }, // isteğin gittiği yol: page | background (v0.6), page-exact | page-xhr | page-wrapped | page-fetch | ui-click (v0.7)
+    clickTexts: { type: [String], default: undefined }, // elle basışta tıklanan butonların yazısı (v0.7)
     extVersion: { type: String }, // kasadaki eklenti sürümü
     createdAt: { type: Date, default: () => new Date(), expires: TTL_SECONDS },
   },

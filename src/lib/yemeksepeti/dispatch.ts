@@ -15,7 +15,27 @@ import YemeksepetiDispatchLogModel from "@/models/YemeksepetiDispatchLog";
 
 const AUTO_KEY = "ysAutoDispatch"; // aç/kapa (varsayılan açık)
 const PREFERRED_KEY = "ysDispatchPreferred"; // en son tutan içerik adı
-const LEARNED_KEY = "ysDispatchLearned"; // { body, liveId, orderId, at }
+const LEARNED_KEY = "ysDispatchLearned"; // { body, liveId, orderId, at, headerNames }
+const METHOD_KEY = "ysDispatchMethod"; // en son tutan gönderme YOLU (v0.7)
+const BUTTON_KEY = "ysDispatchButton"; // kasada elle basılan butonun yazısı (v0.7)
+
+// Gönderme yolları (v0.7) — eklenti sırayla dener, ilk tutanda durur; tutan yol
+// kaydedilir ve sonraki işlerde ilk o denenir. Böylece tek denemede hangisinin
+// çalıştığı ortaya çıkar, her gün yeni sürüm gerekmez.
+//   page-exact   → panelin "yola çıktı"da GERÇEKTEN eklediği başlıklarla, sayfadan
+//   background   → eklentinin arka planından (tarayıcı çapraz istek engeli yok)
+//   page-xhr     → panelin kendi XMLHttpRequest'i ile (bot korumasının eki dahil)
+//   page-wrapped → panelin kendi fetch'i ile (bot korumasının eki dahil)
+//   page-fetch   → eski yol (v0.5)
+//   ui-click     → paneldeki "yola çıktı" butonuna eklenti kendisi tıklar
+export const DISPATCH_METHODS = [
+  "page-exact",
+  "background",
+  "page-xhr",
+  "page-wrapped",
+  "page-fetch",
+  "ui-click",
+] as const;
 
 const MAX_AGE_MS = 2 * 60 * 60 * 1000; // 2 saatten eski istek gönderilmez
 const LEASE_MS = 90 * 1000; // eklenti aldıktan sonra cevap bekleme süresi
@@ -97,9 +117,13 @@ function learnedVariant(
 export type DispatchJob = {
   orderId: string;
   liveId: string;
+  shortCode?: string;
   url: string;
   method: "PUT";
   variants: DispatchVariant[];
+  methods: string[]; // denenecek yollar, sırayla
+  putHeaderNames: string[]; // panelin "yola çıktı"da eklediği başlık ADLARI
+  buttonTexts: string[]; // kasada elle basılan butonun yazısı (öğrenildiyse)
 };
 
 // Eklenti sorar: gönderilecek iş var mı? Atomik kiralama → iki sekme/bilgisayar
@@ -127,10 +151,15 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
     });
   }
 
-  const [preferred, learned] = await Promise.all([
+  const [preferred, learned, method, button] = await Promise.all([
     getSetting<string>(PREFERRED_KEY),
-    getSetting<{ body?: string; liveId?: string; orderId?: string }>(LEARNED_KEY),
+    getSetting<{ body?: string; liveId?: string; orderId?: string; headerNames?: string[] }>(LEARNED_KEY),
+    getSetting<string>(METHOD_KEY),
+    getSetting<{ texts?: string[] }>(BUTTON_KEY),
   ]);
+  const methods = [...DISPATCH_METHODS].sort((a, b) => (a === method ? -1 : b === method ? 1 : 0));
+  const putHeaderNames = Array.isArray(learned?.headerNames) ? learned.headerNames.slice(0, 30) : [];
+  const buttonTexts = Array.isArray(button?.texts) ? button.texts.slice(0, 5) : [];
 
   const jobs: DispatchJob[] = [];
   for (let i = 0; i < limit; i++) {
@@ -147,7 +176,7 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
       { $set: { dispatchLeaseAt: new Date() }, $inc: { dispatchAttempts: 1 } },
       { returnDocument: "after" },
     )
-      .select({ orderId: 1, liveId: 1, liveState: 1, dispatchedAt: 1 })
+      .select({ orderId: 1, liveId: 1, shortCode: 1, liveState: 1, dispatchedAt: 1 })
       .lean();
     if (!doc?.liveId) break;
 
@@ -163,18 +192,22 @@ export async function claimDispatchJobs(limit = 3): Promise<DispatchJob[]> {
       continue;
     }
 
+    // Gerçek içerik öğrenildiyse yalnız o gönderilir (tahminlere gerek yok).
     const variants: DispatchVariant[] = [];
     const lv = learnedVariant(learned, doc.liveId, doc.orderId);
     if (lv) variants.push(lv);
-    const guesses = [...GUESSES].sort((a, b) => (a.name === preferred ? -1 : b.name === preferred ? 1 : 0));
-    for (const g of guesses) if (!variants.some((v) => v.body === g.body)) variants.push(g);
+    else variants.push(...[...GUESSES].sort((a, b) => (a.name === preferred ? -1 : b.name === preferred ? 1 : 0)));
 
     jobs.push({
       orderId: doc.orderId,
       liveId: doc.liveId,
+      shortCode: doc.shortCode ?? undefined,
       url: `${BASE}/${encodeURIComponent(doc.liveId)}/state`,
       method: "PUT",
       variants,
+      methods,
+      putHeaderNames,
+      buttonTexts,
     });
   }
   return jobs;
@@ -204,7 +237,7 @@ export async function recordDispatchResult(input: {
   await connectDB();
   const order = await YemeksepetiOrderModel.findOne({ orderId }).select({ shortCode: 1, liveId: 1 }).lean();
   if (!order) return;
-  const attempts = (Array.isArray(input.attempts) ? input.attempts : []).slice(0, 6);
+  const attempts = (Array.isArray(input.attempts) ? input.attempts : []).slice(0, 12);
   const headerNames = (Array.isArray(input.headerNames) ? input.headerNames : [])
     .filter((h): h is string => typeof h === "string")
     .slice(0, 20)
@@ -248,6 +281,7 @@ export async function recordDispatchResult(input: {
       { $set: { dispatchStatus: "sent", dispatchVariant: clip(win.variant, 60) }, $unset: { dispatchLeaseAt: "" } },
     );
     if (win.variant && win.variant !== "learned") await setSetting(PREFERRED_KEY, win.variant);
+    if (win.via && (DISPATCH_METHODS as readonly string[]).includes(win.via)) await setSetting(METHOD_KEY, win.via);
   } else {
     // Bir tur daha hakkı varsa pending kalır (kiralama süresi dolunca tekrar alınır).
     const doc = await YemeksepetiOrderModel.findOne({ orderId }).select({ dispatchAttempts: 1 }).lean();
@@ -267,9 +301,18 @@ export async function recordLearnedRequest(input: {
   httpStatus?: number;
   responseState?: string;
   headerNames?: string[];
+  putHeaderNames?: string[];
+  clickTexts?: string[];
 }): Promise<void> {
   await connectDB();
   const url = clip(input.url, 500)?.split("?")[0];
+  const names = (v: unknown, n: number, len: number) =>
+    (Array.isArray(v) ? v : [])
+      .filter((h): h is string => typeof h === "string" && h.length > 0)
+      .slice(0, n)
+      .map((h) => h.slice(0, len));
+  const putHeaderNames = names(input.putHeaderNames, 30, 60);
+  const clickTexts = names(input.clickTexts, 3, 40);
   const liveId = url?.match(/deliveries\/(oma_[^/]+)/)?.[1];
   const order = liveId
     ? await YemeksepetiOrderModel.findOne({ liveId }).select({ orderId: 1, shortCode: 1 }).lean()
@@ -287,9 +330,8 @@ export async function recordLearnedRequest(input: {
     requestBody: body,
     httpStatus: typeof input.httpStatus === "number" ? input.httpStatus : undefined,
     responseState: state,
-    headerNames: (Array.isArray(input.headerNames) ? input.headerNames : [])
-      .filter((h): h is string => typeof h === "string")
-      .slice(0, 20),
+    headerNames: putHeaderNames.length ? putHeaderNames : names(input.headerNames, 20, 60),
+    clickTexts: clickTexts.length ? clickTexts : undefined,
     note:
       state === "CLOSED"
         ? "Kasada elle 'yola çıktı' — gerçek içerik öğrenildi"
@@ -298,7 +340,15 @@ export async function recordLearnedRequest(input: {
 
   // Yalnız gerçek "yola çıktı" (yanıt CLOSED, başarılı) öğrenilir.
   if (state === "CLOSED" && body && (input.httpStatus ?? 0) < 300) {
-    await setSetting(LEARNED_KEY, { body, liveId, orderId: order?.orderId, at: new Date() });
+    await setSetting(LEARNED_KEY, {
+      body,
+      liveId,
+      orderId: order?.orderId,
+      at: new Date(),
+      ...(putHeaderNames.length ? { headerNames: putHeaderNames } : {}),
+    });
+    // Eklentinin kendi tıklaması (ui-click) da buraya düşer; yazı aynı olduğu için zararsız.
+    if (clickTexts.length) await setSetting(BUTTON_KEY, { texts: clickTexts, at: new Date() });
   }
 }
 
@@ -319,6 +369,7 @@ export type DispatchLogRow = {
   method?: string;
   via?: string;
   extVersion?: string;
+  clickTexts?: string[];
 };
 
 export async function listDispatchLogs(limit = 60): Promise<DispatchLogRow[]> {
@@ -341,5 +392,6 @@ export async function listDispatchLogs(limit = 60): Promise<DispatchLogRow[]> {
     method: r.method ?? undefined,
     via: r.via ?? undefined,
     extVersion: r.extVersion ?? undefined,
+    clickTexts: r.clickTexts?.length ? r.clickTexts : undefined,
   }));
 }
