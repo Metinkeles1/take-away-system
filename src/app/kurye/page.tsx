@@ -1645,7 +1645,7 @@ export default function KuryePage() {
                   href={singleStopMapsUrl(current)}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-base font-bold text-white shadow-sm transition active:scale-[0.98]"
+                  className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl bg-slate-900 px-2 py-4 text-base font-bold text-white shadow-sm transition active:scale-[0.98]"
                 >
                   <Navigation className="h-5 w-5 fill-white" /> Git
                 </a>
@@ -1656,13 +1656,13 @@ export default function KuryePage() {
                   <button
                     onClick={() => void handleShipTrendyol(current)}
                     disabled={shippingId === current.id}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 py-4 text-base font-bold text-white shadow-sm shadow-indigo-600/25 transition active:scale-[0.98] disabled:opacity-60"
+                    className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 px-2 py-4 text-sm font-bold whitespace-nowrap min-[400px]:gap-2 min-[400px]:text-base text-white shadow-sm shadow-indigo-600/25 transition active:scale-[0.98] disabled:opacity-60"
                   >
                     {shippingId === current.id ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
                     ) : (
                       <>
-                        <Navigation className="h-5 w-5 fill-white" /> Yola çıktım
+                        <Navigation className="h-5 w-5 shrink-0 fill-white" /> Yola çıktım
                       </>
                     )}
                   </button>
@@ -1673,7 +1673,7 @@ export default function KuryePage() {
                       setConfirming(true);
                     }}
                     disabled={deliveringId === current.id}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm shadow-emerald-600/25 transition active:scale-[0.98] disabled:opacity-60"
+                    className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-2 py-4 text-base font-bold text-white shadow-sm shadow-emerald-600/25 transition active:scale-[0.98] disabled:opacity-60"
                   >
                     {deliveringId === current.id ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
@@ -1744,7 +1744,7 @@ export default function KuryePage() {
                     }}
                     disabled={deliveringId === current.id}
                     aria-label="Vazgeç"
-                    className="flex w-20 shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl bg-slate-100 text-slate-600 transition active:scale-95 disabled:opacity-50"
+                    className="flex w-16 shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl bg-slate-100 min-[400px]:w-20 text-slate-600 transition active:scale-95 disabled:opacity-50"
                   >
                     <X className="h-5 w-5" />
                     <span className="text-xs font-semibold">Vazgeç</span>
@@ -1756,7 +1756,7 @@ export default function KuryePage() {
                     <button
                       onClick={() => void handleDeliver(current)}
                       disabled={deliveringId === current.id}
-                      className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl bg-emerald-600 py-3 text-white shadow-sm shadow-emerald-600/25 transition active:scale-[0.98] disabled:opacity-70"
+                      className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl bg-emerald-600 px-2 py-3 text-center text-white shadow-sm shadow-emerald-600/25 transition active:scale-[0.98] disabled:opacity-70"
                     >
                       {deliveringId === current.id && deliverMode === "paid" ? (
                         <span className="flex items-center gap-2 text-base font-bold">
@@ -1765,15 +1765,15 @@ export default function KuryePage() {
                         </span>
                       ) : (
                         <>
-                          <span className="flex items-center gap-2 text-base font-bold">
-                            <CheckCircle2 className="h-5 w-5" />{" "}
+                          <span className="flex items-center gap-1.5 text-sm leading-tight font-bold min-[400px]:gap-2 min-[400px]:text-base">
+                            <CheckCircle2 className="h-5 w-5 shrink-0" />{" "}
                             {!isPlatformOrder(current)
                               ? "Ödeme Alındı & Teslim"
                               : isTrendyolPrepaid(current)
                                 ? "Teslim Et"
                                 : `${formatCurrency(current.total)} Aldım · Teslim`}
                           </span>
-                          <span className="text-[11px] font-medium text-emerald-100">
+                          <span className="text-[11px] leading-tight font-medium text-emerald-100">
                             Teslim kaydedilir, sonra WhatsApp açılır
                           </span>
                         </>
@@ -1785,7 +1785,7 @@ export default function KuryePage() {
                     <button
                       onClick={() => void handleDeliver(current, true)}
                       disabled={deliveringId === current.id}
-                      className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 py-2.5 text-sm font-bold text-white shadow-sm shadow-amber-500/25 transition active:scale-[0.98] disabled:opacity-70"
+                      className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-3 py-2.5 text-center text-sm leading-tight font-bold text-white shadow-sm shadow-amber-500/25 transition active:scale-[0.98] disabled:opacity-70"
                     >
                       {deliveringId === current.id && deliverMode === "open" ? (
                         <>
@@ -1794,8 +1794,8 @@ export default function KuryePage() {
                         </>
                       ) : (
                         <>
-                          <WalletCards className="h-4 w-4" /> Ödeme Alınamadı ·
-                          Açık Hesap
+                          <WalletCards className="h-4 w-4 shrink-0" />
+                          <span>Ödeme Alınamadı · Açık Hesap</span>
                         </>
                       )}
                     </button>
@@ -2464,14 +2464,14 @@ function OrderCard({
           küçülüp truncate olur → yemek kartı markası uzun olsa bile satır
           taşmaz, kart yatay bozulmaz. */}
       <div className="flex items-center gap-2 bg-slate-900 px-4 py-3 text-white sm:gap-2.5 sm:px-5">
-        <span className="flex shrink-0 items-center gap-2 text-base font-bold sm:text-lg">
+        <span className="flex min-w-0 shrink items-center gap-2 text-base font-bold sm:text-lg">
           <span
             className={cn(
-              "h-5 w-1 rounded-full",
+              "h-5 w-1 shrink-0 rounded-full",
               isYs ? "bg-red-400" : isMg ? "bg-amber-300" : isTrendyol ? "bg-orange-400" : "bg-lime-400",
             )}
           />
-          #{displayOrderNo(o)}
+          <span className="truncate">#{displayOrderNo(o)}</span>
         </span>
         {/* Trendyol: yalnız ikon — numara uzun, yazılı etiket dar ekranda
             süre rozetini dışarı itiyordu. Turuncu şerit de kanalı belli eder. */}

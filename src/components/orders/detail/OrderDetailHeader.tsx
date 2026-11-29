@@ -88,16 +88,16 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
   };
 
   return (
-    <div className="mb-4 flex items-center gap-3 shrink-0">
-      <Button variant="ghost" size="sm" onClick={() => router.back()}>
-        <ArrowLeft className="mr-2 h-4 w-4" />
-        Geri
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
+      <Button variant="ghost" size="sm" onClick={() => router.back()} className="shrink-0">
+        <ArrowLeft className="h-4 w-4 sm:mr-2" />
+        <span className="hidden sm:inline">Geri</span>
       </Button>
-      <div className="flex-1">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold">Sipariş #{order.orderNumber}</h1>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="text-lg font-bold sm:text-xl">Sipariş #{order.orderNumber}</h1>
           <span
-            className={`flex items-center gap-1 rounded-full border px-3 py-1 text-sm font-medium ${config.color}`}
+            className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium sm:px-3 sm:py-1 sm:text-sm ${config.color}`}
           >
             <Icon className="h-3.5 w-3.5" />
             {config.label}
@@ -107,8 +107,10 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
           {formatDate(order.createdAt)}
         </p>
       </div>
+      {/* Mobilde butonlar başlığın altında tam genişlik satır olarak dizilir */}
+      <div className="flex w-full flex-wrap gap-2 sm:w-auto">
       {isManual && (
-        <Button variant="outline" asChild>
+        <Button variant="outline" asChild className="flex-1 sm:flex-none">
           <Link href={`/orders/${order.id}/edit`}>
             <Pencil className="mr-2 h-4 w-4" />
             Düzenle
@@ -120,7 +122,7 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
           variant="outline"
           onClick={handleMarkOpen}
           disabled={marking}
-          className="border-amber-300 text-amber-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-400"
+          className="flex-1 sm:flex-none border-amber-300 text-amber-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-400"
         >
           <Wallet className="mr-2 h-4 w-4" />
           {marking ? "İşleniyor..." : "Açık Hesaba Al"}
@@ -136,10 +138,11 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
           {showReceipt ? "Fişi Gizle" : "Fiş Önizle"}
         </Button>
       )}
-      <Button variant="outline" onClick={onPrint}>
+      <Button variant="outline" onClick={onPrint} className="flex-1 sm:flex-none">
         <Printer className="mr-2 h-4 w-4" />
         Fişi Yazdır
       </Button>
+      </div>
     </div>
   );
 });

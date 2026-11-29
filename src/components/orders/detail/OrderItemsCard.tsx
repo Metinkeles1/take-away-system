@@ -45,11 +45,11 @@ const OrderItemsCard = memo(function OrderItemsCard({
                   </p>
                   <ItemOptionChips item={item} className="mt-1" />
                 </div>
-                <div className="flex shrink-0 items-center gap-2 text-sm sm:gap-4">
-                  <span className="text-muted-foreground">
+                <div className="flex shrink-0 flex-col items-end text-sm sm:flex-row sm:items-center sm:gap-4">
+                  <span className="whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
                     {item.quantity} × {formatCurrency(unitPrice)}
                   </span>
-                  <span className="font-bold w-20 text-right">
+                  <span className="whitespace-nowrap font-bold text-right sm:w-20">
                     {formatCurrency(item.totalPrice)}
                   </span>
                 </div>

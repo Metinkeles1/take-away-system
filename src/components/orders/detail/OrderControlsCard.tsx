@@ -271,7 +271,7 @@ const OrderControlsCard = memo(function OrderControlsCard({
                   <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
                 </button>
               </PopoverTrigger>
-              <PopoverContent align="start" sideOffset={6} className="w-80 p-3">
+              <PopoverContent align="start" sideOffset={6} className="w-80 max-w-[calc(100vw-2rem)] p-3">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Ödeme Yöntemi
                 </p>

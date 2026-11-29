@@ -57,8 +57,8 @@ const OpenAccountCard = memo(function OpenAccountCard({
       <Card className="border-amber-300 bg-amber-50/60 dark:bg-amber-950/30">
         <CardContent className="p-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900">
                 <Clock className="h-4.5 w-4.5" />
               </span>
               <div>
@@ -77,7 +77,7 @@ const OpenAccountCard = memo(function OpenAccountCard({
             </div>
             <Button
               size="sm"
-              className="h-9 bg-amber-600 hover:bg-amber-700"
+              className="h-9 shrink-0 bg-amber-600 hover:bg-amber-700"
               onClick={() => setDialogOpen(true)}
             >
               <CheckCircle2 className="mr-1.5 h-4 w-4" />
