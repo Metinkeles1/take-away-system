@@ -74,6 +74,20 @@ export const PLATFORM_NAME: Record<PlatformSource, string> = {
   migros: "Migros",
 };
 
+// Kanalı bir bakışta ayırmak için kısa etiket + renk (kurye kartı, liste, harita
+// iğnesi hep bunu kullanır). Renkler bilerek birbirinden uzak: turuncu / pembe / sarı.
+export const PLATFORM_SHORT: Record<PlatformSource, string> = {
+  trendyol: "TY",
+  yemeksepeti: "YS",
+  migros: "MG",
+};
+
+export const PLATFORM_HEX: Record<PlatformSource, string> = {
+  trendyol: "#f97316", // orange-500
+  yemeksepeti: "#db2777", // pink-600
+  migros: "#ca8a04", // yellow-600
+};
+
 // Pazaryeri siparişi mi? (ödeme platformda belirlenir, pin/açık hesap yok,
 // "Yola çıktım" adımı var.)
 export function isPlatformOrder(o: Pick<Order, "source">): o is Order & { source: PlatformSource } {

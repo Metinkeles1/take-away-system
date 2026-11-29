@@ -18,6 +18,7 @@ import type { Order } from "@/types";
 import type { ShopLocation } from "@/actions/settings";
 import type { PriorityLevel } from "@/lib/operations";
 import { cn, formatCurrency, formatDistance, haversineMeters } from "@/lib/utils";
+import { isPlatformOrder, PLATFORM_HEX, PLATFORM_NAME, PLATFORM_SHORT } from "@/lib/orders/platform";
 import {
   buildGoogleRouteUrl,
   openRouteUrl,
@@ -43,6 +44,16 @@ const PIN_TAKEN = `<div style="transform:translate(-50%,-50%);width:18px;height:
 const PIN_MINE = `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:#65a30d;border:2px solid #fff;opacity:.8"></div>`;
 const PIN_SHOP = `<div style="transform:translate(-50%,-50%);display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fff;border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.35)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l2-4h16l2 4"/><path d="M4 7v13h16V7"/><path d="M9 20v-6h6v6"/></svg></div>`;
 
+// Pazaryeri paketi: kanal renginde dolu iğne + içinde kısa etiket (TY / YS / MG)
+// → haritada hangisi Trendyol hangisi Yemeksepeti bir bakışta görünür. Konum
+// yaklaşıksa kenar kesik çizgi.
+function platformPin(o: Order, approx: boolean): string | null {
+  if (!isPlatformOrder(o)) return null;
+  const bg = PLATFORM_HEX[o.source];
+  const border = approx ? "2px dashed #fff" : "2px solid #fff";
+  return `<div style="transform:translate(-50%,-50%);display:grid;place-items:center;width:26px;height:26px;border-radius:9999px;background:${bg};color:#fff;border:${border};font:800 10px/1 system-ui,sans-serif;letter-spacing:-.02em;box-shadow:0 2px 4px rgba(0,0,0,.35)">${PLATFORM_SHORT[o.source]}</div>`;
+}
+
 // Öncelikli paket pini: dış halka (sarı = hedefe az kaldı, kırmızı = hedef aşıldı).
 const PRIORITY_RING: Record<PriorityLevel, string | null> = {
   none: null,
@@ -52,6 +63,15 @@ const PRIORITY_RING: Record<PriorityLevel, string | null> = {
 function withPriorityRing(html: string, level: PriorityLevel): string {
   const ring = PRIORITY_RING[level];
   return ring ? html.replace("box-shadow:", `box-shadow:0 0 0 3px ${ring},`) : html;
+}
+
+// Liste satırında en fazla bu kadar ürün; fazlası "+N ürün daha" (satır uzamasın).
+const MAX_ROW_ITEMS = 3;
+
+// "2× Adana (0.5 Porsiyon)" — haritada paketin içeriği bir bakışta görünsün.
+function itemLabel(i: Order["items"][number]): string {
+  const portion = i.portion && i.portion.size !== "full" ? ` (${i.portion.label})` : "";
+  return `${i.quantity}× ${i.product.name}${portion}`;
 }
 
 function shortAddr(o: Order): string {
@@ -85,6 +105,9 @@ export function PoolMapSelect({
   priorityOf?: (o: Order) => PriorityLevel;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Haritada son dokunulan paket → listedeki satırı kısa süre parlar.
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [claiming, setClaiming] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [approxCoords, setApproxCoords] = useState<Record<string, ApproxHit>>({});
@@ -159,12 +182,22 @@ export function PoolMapSelect({
       else next.add(id);
       return next;
     });
-  const toggleRef = useRef(toggle);
-  toggleRef.current = toggle;
+  // İğneye dokunma: seçimi değiştir + listedeki satıra kaydır ve satırı parlat
+  // (harita kapanmasın diye içerik haritanın üstünde değil, satırda okunur).
+  const tapPin = (id: string) => {
+    toggle(id);
+    setFlashId(id);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashId(null), 1800);
+    document.getElementById(`pool-row-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  const toggleRef = useRef(tapPin);
+  toggleRef.current = tapPin;
 
   useEffect(() => {
     if (open) {
       setSelected(new Set());
+      setFlashId(null);
     }
   }, [open]);
 
@@ -315,22 +348,27 @@ export function PoolMapSelect({
     for (const o of onMapStops) {
       const c = coordOf(o)!;
       const sel = selected.has(o.id);
-      // Pinli → indigo; geocode'lu yaklaşık → turuncu; konumu yok (göstermelik) → gri ?.
+      // Pazaryeri → kanal renginde etiketli; kendi siparişimiz pinli → indigo;
+      // geocode'lu yaklaşık → turuncu; konumu yok (göstermelik) → gri ?.
+      const located = !!o.customer.geo || !!approxCoords[o.id];
+      const pPin = !sel && located ? platformPin(o, !o.customer.geo) : null;
       const html = withPriorityRing(
         sel
           ? PIN_SEL
-          : o.customer.geo
-            ? PIN_FREE
-            : approxCoords[o.id]
-              ? PIN_FREE_APPROX
-              : PIN_UNKNOWN,
+          : pPin
+            ? pPin
+            : o.customer.geo
+              ? PIN_FREE
+              : approxCoords[o.id]
+                ? PIN_FREE_APPROX
+                : PIN_UNKNOWN,
         levelOf(o),
       );
       const m = L.marker([c.lat, c.lng], {
         icon: L.divIcon({
           className: "",
           html,
-          iconSize: sel ? [28, 28] : [22, 22],
+          iconSize: sel ? [28, 28] : pPin ? [26, 26] : [22, 22],
         }),
       }).addTo(layer);
       m.on("click", () => toggleRef.current(o.id));
@@ -343,6 +381,11 @@ export function PoolMapSelect({
   const allIds = selectable.map((o) => o.id);
   const allSelected = allIds.length > 0 && selected.size === allIds.length;
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(allIds));
+
+  // Haritadaki kanallar (açıklama kutusu yalnız görünenleri listeler).
+  const channelsOnMap = (["own", "trendyol", "yemeksepeti", "migros"] as const).filter((ch) =>
+    onMapStops.some((o) => (ch === "own" ? !isPlatformOrder(o) : o.source === ch)),
+  );
 
   const selectedOrders = selectable.filter((o) => selected.has(o.id));
   const selectedTotal = selectedOrders.reduce((s, o) => s + o.total, 0);
@@ -437,10 +480,12 @@ export function PoolMapSelect({
     return (
       <button
         key={o.id}
+        id={`pool-row-${o.id}`}
         onClick={() => toggle(o.id)}
         className={cn(
-          "flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-left ring-1 transition active:scale-[0.99]",
+          "flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-left ring-1 transition duration-500 active:scale-[0.99]",
           sel ? "bg-emerald-50 ring-emerald-300" : "bg-white ring-slate-200",
+          flashId === o.id && "bg-sky-50 ring-2 ring-sky-400",
         )}
       >
         <span
@@ -458,6 +503,14 @@ export function PoolMapSelect({
             <span className="text-sm font-bold text-slate-900">
               #{o.orderNumber}
             </span>
+            {isPlatformOrder(o) && (
+              <span
+                className="rounded px-1.5 py-0.5 text-[10px] font-extrabold text-white"
+                style={{ background: PLATFORM_HEX[o.source] }}
+              >
+                {PLATFORM_SHORT[o.source]} · {PLATFORM_NAME[o.source]}
+              </span>
+            )}
             {levelOf(o) !== "none" && (
               <span
                 className={cn(
@@ -491,6 +544,24 @@ export function PoolMapSelect({
           <p className="mt-0.5 truncate text-sm font-medium text-slate-600">
             {shortAddr(o)}
           </p>
+          {o.items.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {o.items.slice(0, MAX_ROW_ITEMS).map((i, idx) => {
+                const extra = [...(i.options ?? []), i.note].filter(Boolean).join(" · ");
+                return (
+                  <li key={i.lineId ?? idx} className="text-xs leading-snug text-slate-700">
+                    <span className="font-semibold">{itemLabel(i)}</span>
+                    {extra && <span className="text-slate-500"> — {extra}</span>}
+                  </li>
+                );
+              })}
+              {o.items.length > MAX_ROW_ITEMS && (
+                <li className="text-xs font-semibold text-slate-400">
+                  +{o.items.length - MAX_ROW_ITEMS} ürün daha
+                </li>
+              )}
+            </ul>
+          )}
           <p className="mt-0.5 text-[11px] text-slate-400">
             {o.customer.name} · {itemCount} ürün · {formatCurrency(o.total)}
           </p>
@@ -533,14 +604,29 @@ export function PoolMapSelect({
 
       <div className="relative h-[42vh] shrink-0">
         <div ref={containerRef} className="absolute inset-0 bg-slate-200" />
-        {takenOnMap.length > 0 && (
-          <div className="pointer-events-none absolute bottom-2 left-2 z-1000 flex items-center gap-3 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm">
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-lime-600" /> Sende
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Başka kuryede
-            </span>
+        {(takenOnMap.length > 0 || channelsOnMap.length > 0) && (
+          <div className="pointer-events-none absolute bottom-2 left-2 z-1000 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm">
+            {channelsOnMap.map((ch) => (
+              <span key={ch} className="flex items-center gap-1">
+                <span
+                  className="grid h-4 min-w-4 place-items-center rounded-full px-0.5 text-[8px] font-extrabold text-white"
+                  style={{ background: ch === "own" ? "#4f46e5" : PLATFORM_HEX[ch] }}
+                >
+                  {ch === "own" ? "" : PLATFORM_SHORT[ch]}
+                </span>
+                {ch === "own" ? "Bizim sipariş" : PLATFORM_NAME[ch]}
+              </span>
+            ))}
+            {takenOnMap.length > 0 && (
+              <>
+                <span className="flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-lime-600" /> Sende
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Başka kuryede
+                </span>
+              </>
+            )}
           </div>
         )}
       </div>

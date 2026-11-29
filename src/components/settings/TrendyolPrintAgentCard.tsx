@@ -16,6 +16,7 @@ import {
   type PrintAgentStatus,
 } from "@/actions/printAgent";
 import { PREP_CHOICES } from "@/lib/printAgent/constants";
+import { PrintAgentLog } from "./PrintAgentLog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -466,6 +467,8 @@ export function TrendyolPrintAgentCard() {
               </ul>
             </div>
           )}
+
+          <PrintAgentLog />
         </CardContent>
       </Card>
     </section>

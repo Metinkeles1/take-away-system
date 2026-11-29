@@ -45,6 +45,8 @@ import {
   platformOps,
   splitByPlatform,
   PLATFORM_NAME,
+  PLATFORM_HEX,
+  PLATFORM_SHORT,
 } from "@/lib/orders/platform";
 import { getActiveCouriers, type Courier } from "@/actions/couriers";
 import { type ShopLocation, type ShopIban } from "@/actions/settings";
@@ -2325,13 +2327,18 @@ function PoolList({
                     className={cn(
                       "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
                       o.source === "yemeksepeti"
-                        ? "bg-red-100 text-red-700"
+                        ? "bg-pink-100 text-pink-700 ring-1 ring-pink-300"
                         : o.source === "migros"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-orange-100 text-orange-700",
+                          ? "bg-yellow-100 text-yellow-800 ring-1 ring-yellow-300"
+                          : "bg-orange-100 text-orange-700 ring-1 ring-orange-300",
                     )}
                   >
-                    <Store className="h-3 w-3" />
+                    <span
+                      className="rounded px-1 text-[9px] font-extrabold text-white"
+                      style={{ background: PLATFORM_HEX[o.source] }}
+                    >
+                      {PLATFORM_SHORT[o.source]}
+                    </span>
                     {PLATFORM_NAME[o.source]}
                   </span>
                 )}
@@ -2468,22 +2475,21 @@ function OrderCard({
           <span
             className={cn(
               "h-5 w-1 shrink-0 rounded-full",
-              isYs ? "bg-red-400" : isMg ? "bg-amber-300" : isTrendyol ? "bg-orange-400" : "bg-lime-400",
+              isYs ? "bg-pink-500" : isMg ? "bg-yellow-400" : isTrendyol ? "bg-orange-400" : "bg-lime-400",
             )}
           />
           <span className="truncate">#{displayOrderNo(o)}</span>
         </span>
-        {/* Trendyol: yalnız ikon — numara uzun, yazılı etiket dar ekranda
-            süre rozetini dışarı itiyordu. Turuncu şerit de kanalı belli eder. */}
+        {/* Pazaryeri: kanal renginde kısa etiket (TY / YS / MG) — tam ad dar
+            ekranda süre rozetini dışarı itiyordu; iki harf sığar ve renkle
+            birlikte kanalı bir bakışta belli eder. */}
         {isTrendyol && (
           <span
             title={PLATFORM_NAME[o.source as keyof typeof PLATFORM_NAME]}
-            className={cn(
-              "grid h-6 w-6 shrink-0 place-items-center rounded-lg",
-              isYs ? "bg-red-500/20 text-red-300" : isMg ? "bg-amber-500/20 text-amber-200" : "bg-orange-500/20 text-orange-300",
-            )}
+            className="grid h-6 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-extrabold text-white"
+            style={{ background: PLATFORM_HEX[o.source as keyof typeof PLATFORM_HEX] }}
           >
-            <Store className="h-3.5 w-3.5" />
+            {PLATFORM_SHORT[o.source as keyof typeof PLATFORM_SHORT]}
           </span>
         )}
         <TrendyolAccountBadge account={o.trendyolAccount} />
@@ -2573,9 +2579,9 @@ function OrderCard({
                   className={cn(
                     "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold ring-1",
                     isYs
-                      ? "bg-red-50 text-red-700 ring-red-100"
+                      ? "bg-pink-50 text-pink-700 ring-pink-100"
                       : isMg
-                        ? "bg-amber-50 text-amber-800 ring-amber-100"
+                        ? "bg-yellow-50 text-yellow-800 ring-yellow-100"
                         : "bg-orange-50 text-orange-700 ring-orange-100",
                   )}
                 >
