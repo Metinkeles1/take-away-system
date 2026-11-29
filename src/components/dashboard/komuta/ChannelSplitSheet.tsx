@@ -30,6 +30,7 @@ export interface SplitBrand {
   amount: string;
   own: number;
   trendyol: number;
+  yemeksepeti?: number;
 }
 export interface OrdersQuery {
   period: DashboardPeriod;
@@ -46,6 +47,7 @@ export interface ChannelSplitData {
   subtitle: string;
   own: SplitSide;
   trendyol: SplitSide;
+  yemeksepeti?: SplitSide; // yalnız payı varsa gösterilir
   brands?: SplitBrand[];
   /** Verilirse o ödeme yönteminin siparişleri listelenir (tıkla → detay). */
   ordersQuery?: OrdersQuery;
@@ -58,9 +60,11 @@ export function ChannelSplitSheet({
   data: ChannelSplitData | null;
   onClose: () => void;
 }) {
-  const total = data ? data.own.raw + data.trendyol.raw : 0;
+  const ysRaw = data?.yemeksepeti?.raw ?? 0;
+  const total = data ? data.own.raw + data.trendyol.raw + ysRaw : 0;
   const ownPct = total > 0 ? (data!.own.raw / total) * 100 : 0;
   const tyPct = total > 0 ? (data!.trendyol.raw / total) * 100 : 0;
+  const ysPct = total > 0 ? (ysRaw / total) * 100 : 0;
 
   return (
     <Sheet open={data != null} onOpenChange={(o) => !o && onClose()}>
@@ -101,6 +105,21 @@ export function ChannelSplitSheet({
             <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">%{Math.round(tyPct)}</p>
           </div>
 
+          {data?.yemeksepeti && ysRaw > 0 && (
+            <div>
+              <div className="mb-1 flex items-center justify-between text-sm">
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-sm bg-red-500" /> Yemeksepeti
+                </span>
+                <span className="font-medium tabular-nums">{data.yemeksepeti.value}</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-red-500" style={{ width: `${ysPct}%` }} />
+              </div>
+              <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">%{Math.round(ysPct)}</p>
+            </div>
+          )}
+
           {/* Yemek kartı marka kırılımı */}
           {data?.brands && data.brands.length > 0 && (
             <div className="border-t pt-4">
@@ -121,6 +140,11 @@ export function ChannelSplitSheet({
                         {b.trendyol > 0 && (
                           <span className="rounded bg-orange-50 px-1 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300">
                             TY
+                          </span>
+                        )}
+                        {(b.yemeksepeti ?? 0) > 0 && (
+                          <span className="rounded bg-red-50 px-1 text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                            YS
                           </span>
                         )}
                       </span>

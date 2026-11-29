@@ -88,6 +88,8 @@ export const CashCountCard = memo(function CashCountCard({
   onIbanChange,
   onTicketChange,
   localPayments,
+  ysDoor = {},
+  tyDoor,
   closed,
   disabled,
   onRemove,
@@ -100,7 +102,9 @@ export const CashCountCard = memo(function CashCountCard({
   onCardChange: (v: string) => void;
   onIbanChange: (v: string) => void;
   onTicketChange: (v: string) => void;
-  localPayments: Record<string, number>; // sistemdeki yerel satış, yönteme göre (Trendyol hariç)
+  localPayments: Record<string, number>; // sistemdeki satış, yönteme göre (Trendyol hariç, Yemeksepeti kapıda dahil)
+  ysDoor?: Record<string, number>; // bunun Yemeksepeti kapıda payı (bilgi satırı için)
+  tyDoor?: { cash: number; card: number }; // bunun Trendyol kapıda payı (bilgi satırı için)
   closed: boolean;
   disabled: boolean;
   onRemove: () => void;
@@ -126,7 +130,7 @@ export const CashCountCard = memo(function CashCountCard({
           <Wallet className="size-4 text-emerald-500" />
           Kasa Sayımı
           <span className="text-[11px] font-normal text-muted-foreground">
-            Trendyol hariç · opsiyonel
+            platformların kapıda ödemeleri dahil · opsiyonel
           </span>
           <button
             type="button"
@@ -149,7 +153,7 @@ export const CashCountCard = memo(function CashCountCard({
             <Coins className="size-4 text-muted-foreground" />
             Kasa Toplam
             <span className="text-[11px] font-normal text-muted-foreground">
-              (Trendyol hariç)
+              (kapıda dahil)
             </span>
           </span>
           <span className="text-sm font-semibold tabular-nums">
@@ -157,11 +161,28 @@ export const CashCountCard = memo(function CashCountCard({
           </span>
         </div>
 
+        {tyDoor && tyDoor.cash + tyDoor.card > EPSILON && (
+          <p className="text-[11px] text-muted-foreground">
+            Beklenen tutarlara Trendyol kapıda ödemeleri tam tutarıyla dahil (nakit {formatCurrency(tyDoor.cash)}
+            {tyDoor.card > EPSILON ? `, kart ${formatCurrency(tyDoor.card)}` : ""}). Komisyonu kasadan değil,
+            Trendyol&apos;un yatıracağından düşülür.
+          </p>
+        )}
+        {Object.values(ysDoor).some((v) => v > EPSILON) && (
+          <p className="text-[11px] text-muted-foreground">
+            Beklenen tutarlara Yemeksepeti kapıda ödemeleri tam tutarıyla dahil
+            {ysDoor.cash ? ` (nakit ${formatCurrency(ysDoor.cash)}` : " ("}
+            {ysDoor.card ? `${ysDoor.cash ? ", " : ""}kart ${formatCurrency(ysDoor.card)}` : ""}
+            {ysDoor.meal_card ? `, yemek kartı ${formatCurrency(ysDoor.meal_card)}` : ""}). Kesintisi kasadan değil,
+            Yemeksepeti&apos;nin yatıracağından düşülür.
+          </p>
+        )}
+
         {/* Mutabakat — kasa toplamı vs sistemdeki yöntem bazlı yerel satış */}
         {hasAny && (
           <div className="space-y-1.5 rounded-lg border px-3 py-2.5 text-sm">
             <div className="flex items-center justify-between gap-2 text-muted-foreground">
-              <span>Sistem yerel satış (yöntem bazlı)</span>
+              <span>Sistemde beklenen (yöntem bazlı)</span>
               <span className="tabular-nums">{formatCurrency(systemTotal)}</span>
             </div>
             <div

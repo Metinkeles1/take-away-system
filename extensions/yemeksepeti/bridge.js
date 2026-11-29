@@ -71,6 +71,46 @@
       });
       return;
     }
+    // v0.8: öğrenilen geçmiş/detay sorgusu (yalnız içerik; başlık değerleri yok).
+    if (d.__ys_gql_tpl__ === true && (d.kind === "list" || d.kind === "detail") && d.tpl) {
+      chrome.storage.local.get("gqlTemplates").then(({ gqlTemplates = {} }) =>
+        chrome.storage.local.set({ gqlTemplates: { ...gqlTemplates, [d.kind]: d.tpl } }),
+      );
+      return;
+    }
+    // v0.8: sayfadaki hook.js'in sorduğu şeyler (cevap reqId ile döner).
+    if (d.__ys_ask__ === true && window === window.top) {
+      const reply = (data) => window.postMessage({ __ys_reply__: true, reqId: d.reqId, data }, "*");
+      if (d.type === "templates") {
+        chrome.storage.local.get("gqlTemplates").then(({ gqlTemplates }) => reply(gqlTemplates || null));
+      } else if (d.type === "billing-jobs") {
+        sendBg({ type: "ys-billing-jobs" }, (res) => {
+          void chrome.runtime.lastError;
+          reply(res || null);
+        });
+      } else if (d.type === "billing-report") {
+        let extVersion;
+        try {
+          extVersion = chrome.runtime.getManifest().version;
+        } catch {
+          /* yoksay */
+        }
+        sendBg({ type: "ys-billing-report", report: { ...d.payload, extVersion } });
+        reply(true);
+      }
+      return;
+    }
+    // v0.8: sayfadan gidemeyen hakediş sorgusu → arka plandan.
+    if (d.__ys_bggql__ === true && window === window.top) {
+      sendBg({ type: "ys-bg-gql", req: d.req }, (result) => {
+        const err = chrome.runtime.lastError;
+        window.postMessage(
+          { __ys_bggql_result__: true, reqId: d.reqId, result: err ? { error: err.message } : result },
+          "*",
+        );
+      });
+      return;
+    }
     if (d[TAG] !== true) return;
     queue.push({ kind: d.kind, url: d.url, method: d.method, status: d.status, body: d.body, at: d.at, page: d.page });
     if (!timer) timer = setTimeout(flush, 1500);

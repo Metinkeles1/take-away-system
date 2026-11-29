@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/dashboard/komuta/KomutaUI";
 import { TrendyolOrderSheet } from "@/components/dashboard/komuta/TrendyolOrderSheet";
+import { YemeksepetiOrderSheet } from "@/components/dashboard/komuta/YemeksepetiOrderSheet";
 import { ACCOUNT_BADGE_CLASS, accountColor } from "@/lib/integrations/trendyol/accountColors";
 import { cn, formatCurrency } from "@/lib/utils";
 
@@ -71,7 +72,9 @@ const STATE_LABEL = { open: "Açık hesap", late: "Geç teslim", cancelled: "İp
 export function OrdersPanel({ orders, isLoading, targetMin, filter, onFilterChange, view, onViewChange }: Props) {
   const [tyOrder, setTyOrder] = useState<string | null>(null);
   const [ownOrder, setOwnOrder] = useState<string | null>(null);
-  const openOrder = (o: EndOfDayOrder) => (o.id ? setOwnOrder(o.id) : setTyOrder(o.orderNumber));
+  const [ysOrder, setYsOrder] = useState<string | null>(null);
+  const openOrder = (o: EndOfDayOrder) =>
+    o.channel === "yemeksepeti" ? setYsOrder(o.id) : o.id ? setOwnOrder(o.id) : setTyOrder(o.orderNumber);
   const [filterOpen, setFilterOpen] = useState(false);
   const set = (patch: Partial<OrderFilter>) => onFilterChange({ ...filter, ...patch });
   const clearAdv = (patch: Partial<AdvancedFilter>) => set({ adv: cleanAdv({ ...filter.adv, ...patch }) });
@@ -179,6 +182,9 @@ export function OrdersPanel({ orders, isLoading, targetMin, filter, onFilterChan
               { id: "all", label: "Tümü" },
               { id: "own", label: "Kendi", dot: "bg-blue-500" },
               { id: "trendyol", label: "Trendyol", dot: "bg-orange-500" },
+              ...(orders.some((o) => o.channel === "yemeksepeti")
+                ? [{ id: "yemeksepeti", label: isMd ? "Yemeksepeti" : "YS", dot: "bg-red-500" }]
+                : []),
             ]}
           />
           {isMd && viewToggle}
@@ -236,7 +242,7 @@ export function OrdersPanel({ orders, isLoading, targetMin, filter, onFilterChan
           </span>
           {tyNet > EPSILON && (
             <span>
-              <span className="text-muted-foreground">TY net </span>
+              <span className="text-muted-foreground">Platform net </span>
               <b className="text-emerald-600 dark:text-emerald-400">{formatCurrency(tyNet)}</b>
             </span>
           )}
@@ -294,6 +300,7 @@ export function OrdersPanel({ orders, isLoading, targetMin, filter, onFilterChan
       />
       <TrendyolOrderSheet orderNumber={tyOrder} onClose={() => setTyOrder(null)} />
       <OwnOrderSheet id={ownOrder} onClose={() => setOwnOrder(null)} />
+      <YemeksepetiOrderSheet orderId={ysOrder} onClose={() => setYsOrder(null)} />
     </div>
   );
 }
@@ -377,7 +384,7 @@ function PaymentCell({ o }: { o: EndOfDayOrder }) {
         </span>
       ) : (
         <span className="truncate">
-          {o.channel === "trendyol" && o.method === "online" ? "Online kart" : m.short}
+          {o.channel !== "own" && o.method === "online" ? "Online kart" : m.short}
           {o.mealCardBrand && <span className="text-muted-foreground"> · {o.mealCardBrand}</span>}
         </span>
       )}
@@ -419,7 +426,15 @@ function Amount({ o, className }: { o: EndOfDayOrder; className?: string }) {
       {showNet && (
         <span
           className="rounded bg-emerald-500/10 px-1.5 py-px text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-400"
-          title={o.netEstimated ? "Tahmini — Trendyol ödeme kaydı henüz yok" : "Trendyol ödeme kaydından (gerçek)"}
+          title={
+            o.channel === "yemeksepeti"
+              ? o.netEstimated
+                ? "Tahmini — Yemeksepeti hesabı henüz kesinleşmedi"
+                : "Yemeksepeti faturasından (gerçek)"
+              : o.netEstimated
+                ? "Tahmini — Trendyol ödeme kaydı henüz yok"
+                : "Trendyol ödeme kaydından (gerçek)"
+          }
         >
           {o.netEstimated && "~"}
           {formatCurrency(o.net!)}

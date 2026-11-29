@@ -4,6 +4,7 @@ import React, { memo, useId, useMemo, useSyncExternalStore } from "react";
 import { type EndOfDayReport } from "@/actions/endOfDay";
 import { MEAL_CARD_PROVIDER_CUT } from "@/lib/commission";
 import { formatCurrency } from "@/lib/utils";
+import { trendyolNet } from "@/components/gun-sonu/meta";
 
 interface EndOfDayReceiptProps {
   report: EndOfDayReport;
@@ -135,16 +136,18 @@ const EndOfDayReceipt = React.forwardRef<HTMLDivElement, EndOfDayReceiptProps>(
     const ty = report.trendyol;
     const tyAvailable = !!ty?.available && ty.orderCount > 0;
     const tyEarnings = tyAvailable ? ty!.earnings : null;
-    // Trendyol'dan bankaya gelen net satış (online, otomatik).
-    const tyBankNet = tyAvailable
-      ? tyEarnings?.totalBankNet ?? ty!.netRevenue
-      : 0;
-    // Trendyol kapıda tahsilat (komisyon + sağlayıcı kesintisi sonrası net) — kasana girer.
-    const tyOnDelNet = tyAvailable ? tyEarnings?.onDelivery?.bankNet ?? 0 : 0;
+    // Trendyol: bankaya yatacak = online net − kapıda siparişlerin komisyonu;
+    // kapıda = kasadaki paranın tamamı (bkz. gun-sonu/meta trendyolNet).
+    const tyn = trendyolNet(tyAvailable ? ty : null);
+    const tyBankNet = tyn.bankNet;
+    const tyOnDelNet = tyn.onsiteNet;
     // Genel toplam = kasa (yemek kartı kesintisi sonrası) + Trendyol online
     // (bankaya) + Trendyol kapıda. Kurumsal açık hesaptır → ayrı bölümde, toplama girmez.
-    const grandTotal = kasaTotal - ticketCut + tyBankNet + tyOnDelNet;
-    const showGrandTotal = kasaRows.length > 0 || tyAvailable;
+    // Yemeksepeti — online (ödemeyle gelecek) + kapıda (kasaya alınan) net.
+    const ys = report.yemeksepeti && report.yemeksepeti.orderCount > 0 ? report.yemeksepeti : null;
+    const ysNet = ys?.net ?? 0;
+    const grandTotal = kasaTotal - ticketCut + tyBankNet + tyOnDelNet + ysNet;
+    const showGrandTotal = kasaRows.length > 0 || tyAvailable || !!ys;
 
     return (
       <>
@@ -274,26 +277,21 @@ const EndOfDayReceipt = React.forwardRef<HTMLDivElement, EndOfDayReceiptProps>(
                         right={formatCurrency(tyEarnings.ticket.bankNet)}
                       />
                     )}
+                    {tyn.doorCommission > 0 && (
+                      <Row left="Kapıda Komisyonu" right={`-${formatCurrency(tyn.doorCommission)}`} />
+                    )}
                     <div
                       style={{ borderTop: "1px solid #000", marginTop: "3px", paddingTop: "3px" }}
                     >
-                      <Row
-                        left="Bankaya Yatacak"
-                        right={formatCurrency(tyEarnings.totalBankNet)}
-                        bold
-                      />
+                      <Row left="Bankaya Yatacak" right={formatCurrency(tyn.bankNet)} bold />
                     </div>
                     {tyOnDelNet > 0 && (
                       <>
-                        <Row left="Kapıda (net)" right={formatCurrency(tyOnDelNet)} />
+                        <Row left="Kapıda (kasada)" right={formatCurrency(tyOnDelNet)} />
                         <div
                           style={{ borderTop: "1px solid #000", marginTop: "3px", paddingTop: "3px" }}
                         >
-                          <Row
-                            left="Trendyol Toplam"
-                            right={formatCurrency(tyEarnings.totalBankNet + tyOnDelNet)}
-                            bold
-                          />
+                          <Row left="Trendyol Toplam" right={formatCurrency(tyn.total)} bold />
                         </div>
                       </>
                     )}
@@ -301,6 +299,26 @@ const EndOfDayReceipt = React.forwardRef<HTMLDivElement, EndOfDayReceiptProps>(
                 ) : (
                   <Row left="Net Hakediş" right={formatCurrency(ty.netRevenue)} bold />
                 )}
+                <Divider dashed />
+              </>
+            )}
+
+            {/* Yemeksepeti hakediş — komisyon/joker/KDV sonrası */}
+            {ys && (
+              <>
+                <SectionTitle>Yemeksepeti Hakediş</SectionTitle>
+                <Row left={`Alınan (${ys.orderCount})`} right={formatCurrency(ys.customerPaid)} />
+                <Row left={`Kesinti${ys.estimatedCount > 0 ? " (~)" : ""}`} right={`-${formatCurrency(ys.fees)}`} />
+                {(ys.methods ?? []).map((m) => (
+                  <Row key={m.key} left={`  ${m.label} net`} right={formatCurrency(m.net)} />
+                ))}
+                <Row left="Net Kazanç" right={formatCurrency(ys.net)} bold />
+                <div style={{ borderTop: "1px dashed #000", marginTop: "3px", paddingTop: "3px" }}>
+                  <Row left="Hesaba Yatacak" right={formatCurrency(ys.online.paid - ys.fees)} />
+                  {ys.onDoor.count > 0 && (
+                    <Row left={`Kasada (kapıda ${ys.onDoor.count})`} right={formatCurrency(ys.onDoor.paid)} />
+                  )}
+                </div>
                 <Divider dashed />
               </>
             )}

@@ -80,12 +80,15 @@ interface OrderListCardProps {
   onStatusChange: (id: string, status: OrderStatus) => void;
   /** Trendyol arşiv siparişinde "Detay" → Trendyol detay paneli (orderNumber). */
   onOpenTrendyol?: (orderNumber: string) => void;
+  /** Yemeksepeti arşiv siparişinde "Detay" → kesinti/hakediş paneli (orderId). */
+  onOpenYemeksepeti?: (orderId: string) => void;
 }
 
 function OrderListCardImpl({
   order,
   onStatusChange,
   onOpenTrendyol,
+  onOpenYemeksepeti,
 }: OrderListCardProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -389,13 +392,17 @@ function OrderListCardImpl({
                 </SelectContent>
               </Select>
             )}
-            {!isYsArchived && (
+            {(!isYsArchived || (isYs && onOpenYemeksepeti)) && (
             <Button
               variant="outline"
               size="sm"
               className="h-8 text-xs md:w-full"
               disabled={isNavigating}
               onClick={() => {
+                if (isYsArchived) {
+                  onOpenYemeksepeti?.(order.id.slice(YEMEKSEPETI_ARCHIVE_ID_PREFIX.length));
+                  return;
+                }
                 if (isArchived) {
                   onOpenTrendyol?.(
                     order.id.slice(TRENDYOL_ARCHIVE_ID_PREFIX.length),

@@ -18,6 +18,8 @@ import OrderModel from "@/models/Order";
 import {
   getDashboardOverview,
   getPeriodOrders,
+  ysOverviewRows,
+  type YsOverviewRow,
   type DashboardOverview,
   type PaymentKey,
 } from "./dashboardOverview";
@@ -51,6 +53,7 @@ export interface SplitTrendPoint {
   label: string;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
 }
 export interface SplitProduct {
   name: string;
@@ -58,6 +61,7 @@ export interface SplitProduct {
   revenue: number;
   own: ChannelQty;
   trendyol: ChannelQty;
+  yemeksepeti: ChannelQty;
 }
 export interface SplitPayment {
   key: PaymentKey;
@@ -65,12 +69,14 @@ export interface SplitPayment {
   amount: number;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
 }
 export interface MealCardBrandRow {
   brand: string;
   label: string;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
   amount: number;
 }
 export interface TrendyolOps {
@@ -86,8 +92,9 @@ export interface ChannelTotals {
   net: number;
 }
 export interface KomutaBreakdown {
-  own: ChannelTotals; // Trendyol dışı (kendi) tüm kanallar
+  own: ChannelTotals; // kendi kanallar (telefon/paket, Getir…) — Trendyol ve Yemeksepeti hariç
   trendyol: ChannelTotals;
+  yemeksepeti: ChannelTotals;
 }
 
 export interface KomutaOverview extends DashboardOverview {
@@ -103,9 +110,9 @@ type KomutaOverviewBase = Omit<KomutaOverview, "mealCardBrands" | "trendyolOps">
 
 // Birleşik sipariş satırı (KPI → siparişleri gör).
 export interface KomutaOrderRow {
-  id: string | null; // DB id (linklenir); Trendyol'da null
+  id: string | null; // DB id (linklenir); Trendyol'da null; Yemeksepeti'de orderId (detay paneli)
   orderNumber: string;
-  channel: "own" | "trendyol";
+  channel: "own" | "trendyol" | "yemeksepeti";
   customerName: string;
   time: string; // HH:MM
   dateLabel: string; // "12 Eyl" — çok günlü dönemlerde gösterilir
@@ -219,71 +226,80 @@ function tyPaymentMap(items: { key: string; revenue: number }[]): Map<PaymentKey
 }
 
 // ─── Kanal kırılımı üreticileri ──────────────────────────────────────────────
-function buildSplitTrend(
-  manual: DashboardOverview | null,
-  ty: TrendyolDashboardStats | null,
-  period: DashboardPeriod,
-): SplitTrendPoint[] {
-  if (manual && period === "day") {
+// Üç kaynak: kendi (DB, DashboardOverview), Trendyol (API), Yemeksepeti
+// (eklenti deposu, DashboardOverview şeklinde). Yoksa null.
+type Sources = {
+  own: DashboardOverview | null;
+  ty: TrendyolDashboardStats | null;
+  ys: DashboardOverview | null;
+};
+
+function buildSplitTrend({ own, ty, ys }: Sources, period: DashboardPeriod): SplitTrendPoint[] {
+  const base = own ?? ys; // aynı dönem → aynı kovalar
+  if (base) {
     const tmap = new Map<string, number>();
-    for (const h of ty?.hourly ?? []) tmap.set(`${String(h.hour).padStart(2, "0")}:00`, h.revenue);
-    return manual.trend.map((t) => ({ label: t.label, own: t.revenue, trendyol: tmap.get(t.label) ?? 0 }));
+    if (period === "day")
+      for (const h of ty?.hourly ?? []) tmap.set(`${String(h.hour).padStart(2, "0")}:00`, h.revenue);
+    const omap = new Map((own?.trend ?? []).map((t) => [t.label, t.revenue]));
+    const ymap = new Map((ys?.trend ?? []).map((t) => [t.label, t.revenue]));
+    return base.trend.map((t) => ({
+      label: t.label,
+      own: omap.get(t.label) ?? 0,
+      trendyol: tmap.get(t.label) ?? 0,
+      yemeksepeti: ymap.get(t.label) ?? 0,
+    }));
   }
-  if (manual) return manual.trend.map((t) => ({ label: t.label, own: t.revenue, trendyol: 0 }));
   return (ty?.hourly ?? []).map((h) => ({
     label: `${String(h.hour).padStart(2, "0")}:00`,
     own: 0,
     trendyol: h.revenue,
+    yemeksepeti: 0,
   }));
 }
 
-function buildSplitProducts(
-  manual: DashboardOverview | null,
-  ty: TrendyolDashboardStats | null,
-): SplitProduct[] {
-  const map = new Map<string, { own: ChannelQty; trendyol: ChannelQty }>();
-  for (const p of manual?.topProducts ?? []) {
-    const e = map.get(p.name) ?? { own: { quantity: 0, revenue: 0 }, trendyol: { quantity: 0, revenue: 0 } };
-    e.own.quantity += p.quantity;
-    e.own.revenue += p.revenue;
-    map.set(p.name, e);
-  }
-  for (const p of ty?.topProducts ?? []) {
-    const e = map.get(p.name) ?? { own: { quantity: 0, revenue: 0 }, trendyol: { quantity: 0, revenue: 0 } };
-    e.trendyol.quantity += p.quantity;
-    e.trendyol.revenue += p.revenue;
-    map.set(p.name, e);
-  }
+const zeroQty = (): ChannelQty => ({ quantity: 0, revenue: 0 });
+
+function buildSplitProducts({ own, ty, ys }: Sources): SplitProduct[] {
+  const map = new Map<string, { own: ChannelQty; trendyol: ChannelQty; yemeksepeti: ChannelQty }>();
+  const add = (key: "own" | "trendyol" | "yemeksepeti", list: { name: string; quantity: number; revenue: number }[]) => {
+    for (const p of list) {
+      const e = map.get(p.name) ?? { own: zeroQty(), trendyol: zeroQty(), yemeksepeti: zeroQty() };
+      e[key].quantity += p.quantity;
+      e[key].revenue += p.revenue;
+      map.set(p.name, e);
+    }
+  };
+  add("own", own?.topProducts ?? []);
+  add("trendyol", ty?.topProducts ?? []);
+  add("yemeksepeti", ys?.topProducts ?? []);
   return [...map.entries()]
     .map(([name, d]) => ({
       name,
-      quantity: d.own.quantity + d.trendyol.quantity,
-      revenue: d.own.revenue + d.trendyol.revenue,
-      own: d.own,
-      trendyol: d.trendyol,
+      quantity: d.own.quantity + d.trendyol.quantity + d.yemeksepeti.quantity,
+      revenue: d.own.revenue + d.trendyol.revenue + d.yemeksepeti.revenue,
+      ...d,
     }))
     .sort((a, b) => b.quantity - a.quantity)
     .slice(0, 300);
 }
 
-function buildSplitPayments(
-  manual: DashboardOverview | null,
-  ty: TrendyolDashboardStats | null,
-): SplitPayment[] {
-  const tym = tyPaymentMap(ty?.paymentBreakdown ?? []);
-  const map = new Map<PaymentKey, { own: number; trendyol: number }>();
-  for (const p of manual?.payments ?? []) {
-    const e = map.get(p.key) ?? { own: 0, trendyol: 0 };
-    e.own += p.amount;
-    map.set(p.key, e);
-  }
-  for (const [key, amount] of tym.entries()) {
-    const e = map.get(key) ?? { own: 0, trendyol: 0 };
-    e.trendyol += amount;
+function buildSplitPayments({ own, ty, ys }: Sources): SplitPayment[] {
+  const map = new Map<PaymentKey, { own: number; trendyol: number; yemeksepeti: number }>();
+  const bump = (key: PaymentKey, side: "own" | "trendyol" | "yemeksepeti", amount: number) => {
+    const e = map.get(key) ?? { own: 0, trendyol: 0, yemeksepeti: 0 };
+    e[side] += amount;
     map.set(key, e);
-  }
+  };
+  for (const p of own?.payments ?? []) bump(p.key, "own", p.amount);
+  for (const [key, amount] of tyPaymentMap(ty?.paymentBreakdown ?? []).entries()) bump(key, "trendyol", amount);
+  for (const p of ys?.payments ?? []) bump(p.key, "yemeksepeti", p.amount);
   return [...map.entries()]
-    .map(([key, d]) => ({ key, label: PAYMENT_LABELS[key], amount: d.own + d.trendyol, own: d.own, trendyol: d.trendyol }))
+    .map(([key, d]) => ({
+      key,
+      label: PAYMENT_LABELS[key],
+      amount: d.own + d.trendyol + d.yemeksepeti,
+      ...d,
+    }))
     .filter((p) => p.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 }
@@ -295,7 +311,7 @@ async function ownMealCardBrands(
   dayOffset: number,
 ): Promise<Map<string, number>> {
   const map = new Map<string, number>();
-  if (channel === "trendyol") return map; // sadece Trendyol seçili → DB markası yok
+  if (channel === "trendyol" || channel === "yemeksepeti") return map; // DB markası yok
   await connectDB();
   const w = periodWindows(period, dayOffset);
   const filter =
@@ -324,24 +340,31 @@ async function ownMealCardBrands(
   return map;
 }
 
-function buildMealCardBrands(
-  ownMap: Map<string, number>,
-  ty: TrendyolDashboardStats | null,
-): MealCardBrandRow[] {
+function buildMealCardBrands(ownMap: Map<string, number>, ty: TrendyolDashboardStats | null, ys: DashboardOverview | null): MealCardBrandRow[] {
   const tyMap = new Map<string, number>();
   for (const m of ty?.mealCardBreakdown ?? []) {
     const b = (m.brand ?? "other").toLowerCase() || "other";
     tyMap.set(b, (tyMap.get(b) ?? 0) + m.revenue);
   }
-  const brands = new Set([...ownMap.keys(), ...tyMap.keys()]);
+  // Yemeksepeti kapıda yemek kartı: marka bilgisi gelmiyor → "Diğer".
+  const ysMap = new Map<string, number>();
+  const ysMeal = ys?.payments.find((p) => p.key === "meal_card")?.amount ?? 0;
+  if (ysMeal > 0) ysMap.set("other", ysMeal);
+  const brands = new Set([...ownMap.keys(), ...tyMap.keys(), ...ysMap.keys()]);
   return [...brands]
-    .map((b) => ({
-      brand: b,
-      label: BRAND_LABELS[b] ?? b.charAt(0).toUpperCase() + b.slice(1),
-      own: ownMap.get(b) ?? 0,
-      trendyol: tyMap.get(b) ?? 0,
-      amount: (ownMap.get(b) ?? 0) + (tyMap.get(b) ?? 0),
-    }))
+    .map((b) => {
+      const own = ownMap.get(b) ?? 0;
+      const trendyol = tyMap.get(b) ?? 0;
+      const yemeksepeti = ysMap.get(b) ?? 0;
+      return {
+        brand: b,
+        label: BRAND_LABELS[b] ?? b.charAt(0).toUpperCase() + b.slice(1),
+        own,
+        trendyol,
+        yemeksepeti,
+        amount: own + trendyol + yemeksepeti,
+      };
+    })
     .filter((x) => x.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 }
@@ -356,64 +379,44 @@ function tyOps(ty: TrendyolDashboardStats | null): TrendyolOps {
   };
 }
 
-// ─── Base overview üreticileri ───────────────────────────────────────────────
-function trendyolOverviewBase(
-  ty: TrendyolDashboardStats,
+// ─── Base overview üreticisi (tek kanal ya da birleşik) ─────────────────────
+function overviewBase(
+  src: Sources,
   tyPrev: TrendyolDashboardStats | null,
   period: DashboardPeriod,
   dayOffset: number,
 ): KomutaOverviewBase {
-  const m = tyMetric(ty);
-  const splitProducts = buildSplitProducts(null, ty);
-  const splitPayments = buildSplitPayments(null, ty);
-  return {
-    period,
-    dayOffset,
-    current: m,
-    previous: tyPrev ? tyMetric(tyPrev) : ZERO_METRIC,
-    trend: (ty.hourly ?? []).map((h) => ({
-      label: `${String(h.hour).padStart(2, "0")}:00`,
-      revenue: h.revenue,
-      orders: h.orders,
-    })),
-    topProducts: splitProducts.slice(0, 5).map((p) => ({ name: p.name, quantity: p.quantity, revenue: p.revenue })),
-    channels: [{ source: "trendyol", label: "Trendyol", revenue: m.revenue, orderCount: m.orderCount }],
-    payments: splitPayments.map((p) => ({ key: p.key, label: p.label, amount: p.amount })),
-    splitTrend: buildSplitTrend(null, ty, period),
-    splitProducts,
-    splitPayments,
-    breakdown: { own: ZERO_TOTALS, trendyol: totalsFrom(m) },
-  };
-}
-
-function manualOverviewBase(base: DashboardOverview): KomutaOverviewBase {
-  return {
-    ...base,
-    splitTrend: buildSplitTrend(base, null, base.period),
-    splitProducts: buildSplitProducts(base, null),
-    splitPayments: buildSplitPayments(base, null),
-    breakdown: { own: totalsFrom(base.current), trendyol: ZERO_TOTALS },
-  };
-}
-
-function mergedOverviewBase(
-  manual: DashboardOverview,
-  ty: TrendyolDashboardStats,
-  tyPrev: TrendyolDashboardStats | null,
-  period: DashboardPeriod,
-  dayOffset: number,
-): KomutaOverviewBase {
-  const m = tyMetric(ty);
-  const current = mergeMetric(manual.current, m);
-  const previous = mergeMetric(manual.previous, tyPrev ? tyMetric(tyPrev) : ZERO_METRIC);
-  const splitProducts = buildSplitProducts(manual, ty);
-  const splitPayments = buildSplitPayments(manual, ty);
+  const tyM = src.ty ? tyMetric(src.ty) : ZERO_METRIC;
+  const tyPrevM = tyPrev ? tyMetric(tyPrev) : ZERO_METRIC;
+  const ownCur = src.own?.current ?? ZERO_METRIC;
+  const ysCur = src.ys?.current ?? ZERO_METRIC;
+  const current = mergeMetric(mergeMetric(ownCur, ysCur), tyM);
+  const previous = mergeMetric(
+    mergeMetric(src.own?.previous ?? ZERO_METRIC, src.ys?.previous ?? ZERO_METRIC),
+    tyPrevM,
+  );
+  const splitProducts = buildSplitProducts(src);
+  const splitPayments = buildSplitPayments(src);
+  const splitTrend = buildSplitTrend(src, period);
   const channels = [
-    ...manual.channels.filter((c) => c.source !== "trendyol"),
-    { source: "trendyol" as OrderSource, label: "Trendyol", revenue: m.revenue, orderCount: m.orderCount },
+    ...(src.own?.channels ?? []).filter((c) => c.source !== "trendyol" && c.source !== "yemeksepeti"),
+    ...(src.ys && ysCur.orderCount > 0
+      ? [{ source: "yemeksepeti" as OrderSource, label: "Yemeksepeti", revenue: ysCur.revenue, orderCount: ysCur.orderCount }]
+      : []),
+    ...(src.ty ? [{ source: "trendyol" as OrderSource, label: "Trendyol", revenue: tyM.revenue, orderCount: tyM.orderCount }] : []),
   ].sort((a, b) => b.revenue - a.revenue);
-  const splitTrend = buildSplitTrend(manual, ty, period);
-  const trend = splitTrend.map((t) => ({ label: t.label, revenue: t.own + t.trendyol, orders: 0 }));
+  // Tek DB kanalında saatlik/günlük adet de korunur; birleşikte adet yok (Trendyol vermez).
+  const single = !src.ty && (!src.own || !src.ys) ? (src.own ?? src.ys)! : null;
+  const onlyTy = src.ty && !src.own && !src.ys ? src.ty : null;
+  const trend = onlyTy
+    ? (onlyTy.hourly ?? []).map((h) => ({
+        label: `${String(h.hour).padStart(2, "0")}:00`,
+        revenue: h.revenue,
+        orders: h.orders,
+      }))
+    : single
+    ? single.trend
+    : splitTrend.map((t) => ({ label: t.label, revenue: t.own + t.trendyol + t.yemeksepeti, orders: 0 }));
   return {
     period,
     dayOffset,
@@ -426,7 +429,11 @@ function mergedOverviewBase(
     splitTrend,
     splitProducts,
     splitPayments,
-    breakdown: { own: totalsFrom(manual.current), trendyol: totalsFrom(m) },
+    breakdown: {
+      own: src.own ? totalsFrom(ownCur) : ZERO_TOTALS,
+      trendyol: src.ty ? totalsFrom(tyM) : ZERO_TOTALS,
+      yemeksepeti: src.ys ? totalsFrom(ysCur) : ZERO_TOTALS,
+    },
   };
 }
 
@@ -435,13 +442,20 @@ export async function getKomutaOverview(
   channel: Channel = "all",
   dayOffset = 0,
 ): Promise<KomutaOverview> {
-  // Trendyol dışı tek kanal.
+  // Yemeksepeti tek başına.
+  if (channel === "yemeksepeti") {
+    const ys = await getDashboardOverview(period, "yemeksepeti", dayOffset);
+    const base = overviewBase({ own: null, ty: null, ys }, null, period, dayOffset);
+    return { ...base, mealCardBrands: buildMealCardBrands(new Map(), null, ys), trendyolOps: tyOps(null) };
+  }
+  // Trendyol/Yemeksepeti dışı tek kanal.
   if (channel !== "all" && channel !== "trendyol") {
-    const [base, ownMap] = await Promise.all([
-      getDashboardOverview(period, channel, dayOffset).then(manualOverviewBase),
+    const [own, ownMap] = await Promise.all([
+      getDashboardOverview(period, channel, dayOffset),
       ownMealCardBrands(period, channel, dayOffset),
     ]);
-    return { ...base, mealCardBrands: buildMealCardBrands(ownMap, null), trendyolOps: tyOps(null) };
+    const base = overviewBase({ own, ty: null, ys: null }, null, period, dayOffset);
+    return { ...base, mealCardBrands: buildMealCardBrands(ownMap, null, null), trendyolOps: tyOps(null) };
   }
 
   const tp = tyPeriod(period);
@@ -453,23 +467,20 @@ export async function getKomutaOverview(
       getTrendyolDashboardStats(tp, ref),
       getTrendyolDashboardStats(tp, prevRef),
     ]);
-    const base = trendyolOverviewBase(ty, tyPrev, period, dayOffset);
-    return {
-      ...base,
-      mealCardBrands: buildMealCardBrands(new Map(), ty),
-      trendyolOps: tyOps(ty),
-    };
+    const base = overviewBase({ own: null, ty, ys: null }, tyPrev, period, dayOffset);
+    return { ...base, mealCardBrands: buildMealCardBrands(new Map(), ty, null), trendyolOps: tyOps(ty) };
   }
 
-  // "Hepsi".
-  const [manual, ty, tyPrev, ownMap] = await Promise.all([
-    getDashboardOverview(period, "all", dayOffset),
+  // "Hepsi" — kendi (Yemeksepeti hariç) + Trendyol + Yemeksepeti.
+  const [own, ys, ty, tyPrev, ownMap] = await Promise.all([
+    getDashboardOverview(period, "all", dayOffset, { excludeYs: true }),
+    getDashboardOverview(period, "yemeksepeti", dayOffset),
     getTrendyolDashboardStats(tp, ref),
     getTrendyolDashboardStats(tp, prevRef),
     ownMealCardBrands(period, "all", dayOffset),
   ]);
-  const base = mergedOverviewBase(manual, ty, tyPrev, period, dayOffset);
-  return { ...base, mealCardBrands: buildMealCardBrands(ownMap, ty), trendyolOps: tyOps(ty) };
+  const base = overviewBase({ own, ty, ys }, tyPrev, period, dayOffset);
+  return { ...base, mealCardBrands: buildMealCardBrands(ownMap, ty, ys), trendyolOps: tyOps(ty) };
 }
 
 // ─── Birleşik sipariş listesi (KPI → siparişleri gör) ────────────────────────
@@ -727,18 +738,23 @@ async function komutaPeriodOrders(
   const wantOwn = channel !== "trendyol";
   const wantTy = channel === "all" || channel === "trendyol";
 
+  const filtered = !!(opts.productName || opts.district || opts.phone);
   const ownP: Promise<KomutaOrderRow[]> = !wantOwn
     ? Promise.resolve([])
-    : opts.productName || opts.district || opts.phone
-      ? ownFilteredOrders(period, channel, dayOffset, opts)
+    : filtered
+      ? Promise.all([
+          ownFilteredOrders(period, channel, dayOffset, opts),
+          ysFilteredOrders(period, channel, dayOffset, opts),
+        ]).then(([a, b]) => [...a, ...b])
       : opts.trendyolId // sadece Trendyol müşterisi → kendi siparişi yok
         ? Promise.resolve([])
         : getPeriodOrders(period, channel === "all" ? "all" : channel, dayOffset, opts.method).then(
           (rows) =>
             rows.map((o) => ({
-              id: o.id,
-              orderNumber: String(o.orderNumber),
-              channel: "own" as const,
+              id: o.source === "yemeksepeti" ? o.id.replace(/^ysarch-/, "") : o.id,
+              orderNumber: o.source === "yemeksepeti" ? (o.orderCode ?? String(o.orderNumber)) : String(o.orderNumber),
+              channel: o.source === "yemeksepeti" ? ("yemeksepeti" as const) : ("own" as const),
+              netEstimated: o.netEstimated,
               customerName: o.customerName,
               time: o.time,
               dateLabel: istDateLabel(o.createdAt),
@@ -756,6 +772,50 @@ async function komutaPeriodOrders(
   const ty = mapTyArchiveOrders(tyOrders, opts, await trendyolAccountLabeler());
 
   return [...own, ...ty].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+// Yemeksepeti — ürün / bölge / müşteri (telefon) / ödeme süzgeçli siparişler.
+async function ysFilteredOrders(
+  period: DashboardPeriod,
+  channel: Channel,
+  dayOffset: number,
+  f: OrdersFilter,
+): Promise<KomutaOrderRow[]> {
+  if (channel !== "all" && channel !== "yemeksepeti") return [];
+  if (f.trendyolId && !f.phone) return [];
+  const w = periodWindows(period, dayOffset);
+  const wanted = f.district ? normalizeRegion(f.district) ?? REGION_UNKNOWN : null;
+  const phone = f.phone ? normPhone(f.phone) : null;
+  const rows = await ysOverviewRows(w.start, w.end);
+  return rows
+    .filter((o) => {
+      if (o.status === "cancelled") return false;
+      if (f.method && o.payment.method !== f.method) return false;
+      if (f.productName && !o.items.some((i) => i.product.name === f.productName)) return false;
+      if (wanted && (normalizeRegion(o.customer.district) ?? REGION_UNKNOWN) !== wanted) return false;
+      if (phone && normPhone(o.customer.phone) !== phone) return false;
+      return true;
+    })
+    .map((o) => ysOrderRow(o));
+}
+
+function ysOrderRow(o: YsOverviewRow): KomutaOrderRow {
+  const ms = o.createdAt.getTime();
+  return {
+    id: o.id.replace(/^ysarch-/, ""),
+    orderNumber: o.orderCode,
+    channel: "yemeksepeti",
+    customerName: o.customer.name,
+    time: istHHMM(ms),
+    dateLabel: istDateLabel(ms),
+    createdAt: ms,
+    total: o.total,
+    net: o.ysNet,
+    netEstimated: o.ysEstimated,
+    paymentLabel: `Yemeksepeti · ${PAYMENT_LABELS[o.payment.method as PaymentKey] ?? "—"}`,
+    district: normalizeRegion(o.customer.district),
+    status: o.status,
+  };
 }
 
 // ─── Operasyon: bölge dağılımı + saat bazlı yoğunluk (kanal kırılımlı) ────────
@@ -794,60 +854,66 @@ export interface KomutaRegionRow {
   name: string;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
   total: number;
   ownRevenue: number;
   trendyolRevenue: number;
+  yemeksepetiRevenue: number;
   revenue: number;
 }
 export interface KomutaHourRow {
   hour: number;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
 }
 export interface KomutaOperations {
   regions: KomutaRegionRow[];
   hourly: KomutaHourRow[];
 }
 
+type Ch3 = "own" | "trendyol" | "yemeksepeti";
+
 export async function getKomutaOperations(
   period: DashboardPeriod = "day",
   channel: Channel = "all",
   dayOffset = 0,
 ): Promise<KomutaOperations> {
-  const wantOwn = channel !== "trendyol";
+  const wantOwn = channel !== "trendyol" && channel !== "yemeksepeti";
   const wantTy = channel === "all" || channel === "trendyol";
+  const wantYs = channel === "all" || channel === "yemeksepeti";
+  const w = periodWindows(period, dayOffset);
 
   const ownP = wantOwn
     ? (async () => {
         await connectDB();
-        const w = periodWindows(period, dayOffset);
         return OrderModel.find({
           ...ownSourceFilter(channel),
           status: { $ne: "cancelled" },
           createdAt: { $gte: new Date(w.start), $lt: new Date(w.end) },
         })
           .select({ createdAt: 1, total: 1, "customer.district": 1, "customer.address": 1 })
-          .lean();
+          .lean() as Promise<unknown[]>;
       })()
     : Promise.resolve([] as unknown[]);
   const tyP = wantTy ? tyArchiveOrders(period, dayOffset) : Promise.resolve([] as TyArchiveRow[]);
+  const ysP = wantYs
+    ? ysOverviewRows(w.start, w.end).then((r) => r.filter((o) => o.status !== "cancelled"))
+    : Promise.resolve([] as YsOverviewRow[]);
 
-  const [ownRows, tyOrders] = await Promise.all([ownP, tyP]);
+  const [ownRows, tyOrders, ysOrders] = await Promise.all([ownP, tyP, ysP]);
 
-  const regionMap = new Map<
-    string,
-    { own: number; trendyol: number; ownRevenue: number; trendyolRevenue: number }
-  >();
-  const hourMap = new Map<number, { own: number; trendyol: number }>();
-  const bumpRegion = (name: string, ch: "own" | "trendyol", amount: number) => {
-    const e = regionMap.get(name) ?? { own: 0, trendyol: 0, ownRevenue: 0, trendyolRevenue: 0 };
-    e[ch]++;
-    if (ch === "own") e.ownRevenue += amount;
-    else e.trendyolRevenue += amount;
+  const zero = () => ({ own: 0, trendyol: 0, yemeksepeti: 0 });
+  const regionMap = new Map<string, { n: Record<Ch3, number>; rev: Record<Ch3, number> }>();
+  const hourMap = new Map<number, Record<Ch3, number>>();
+  const bumpRegion = (name: string, ch: Ch3, amount: number) => {
+    const e = regionMap.get(name) ?? { n: zero(), rev: zero() };
+    e.n[ch]++;
+    e.rev[ch] += amount;
     regionMap.set(name, e);
   };
-  const bumpHour = (h: number, ch: "own" | "trendyol") => {
-    const e = hourMap.get(h) ?? { own: 0, trendyol: 0 };
+  const bumpHour = (h: number, ch: Ch3) => {
+    const e = hourMap.get(h) ?? zero();
     e[ch]++;
     hourMap.set(h, e);
   };
@@ -870,16 +936,22 @@ export async function getKomutaOperations(
     bumpHour(istHour(new Date(o.packageCreationDate).getTime()), "trendyol");
     bumpRegion(tyRegion(o) ?? UNKNOWN, "trendyol", o.totalPrice ?? 0);
   }
+  for (const o of ysOrders) {
+    bumpHour(istHour(o.createdAt.getTime()), "yemeksepeti");
+    bumpRegion(normalizeRegion(o.customer.district) ?? UNKNOWN, "yemeksepeti", o.total);
+  }
 
   const regions = [...regionMap.entries()]
     .map(([name, v]) => ({
       name,
-      own: v.own,
-      trendyol: v.trendyol,
-      total: v.own + v.trendyol,
-      ownRevenue: v.ownRevenue,
-      trendyolRevenue: v.trendyolRevenue,
-      revenue: v.ownRevenue + v.trendyolRevenue,
+      own: v.n.own,
+      trendyol: v.n.trendyol,
+      yemeksepeti: v.n.yemeksepeti,
+      total: v.n.own + v.n.trendyol + v.n.yemeksepeti,
+      ownRevenue: v.rev.own,
+      trendyolRevenue: v.rev.trendyol,
+      yemeksepetiRevenue: v.rev.yemeksepeti,
+      revenue: v.rev.own + v.rev.trendyol + v.rev.yemeksepeti,
     }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 30);
@@ -889,8 +961,8 @@ export async function getKomutaOperations(
   const maxH = hours.length ? Math.max(...hours) : 22;
   const hourly: KomutaHourRow[] = [];
   for (let h = minH; h <= maxH; h++) {
-    const e = hourMap.get(h) ?? { own: 0, trendyol: 0 };
-    hourly.push({ hour: h, own: e.own, trendyol: e.trendyol });
+    const e = hourMap.get(h) ?? zero();
+    hourly.push({ hour: h, ...e });
   }
 
   return { regions, hourly };
@@ -906,14 +978,16 @@ function normPhone(p: string | null | undefined): string | null {
 
 export interface KomutaCustomerRow {
   name: string;
-  phone: string | null; // kendi sipariş drill-down anahtarı
+  phone: string | null; // kendi / Yemeksepeti sipariş drill-down anahtarı
   trendyolId: string | null; // Trendyol sipariş drill-down anahtarı
   own: { revenue: number; orders: number };
   trendyol: { revenue: number; orders: number };
+  yemeksepeti: { revenue: number; orders: number };
   total: number;
 }
 export interface KomutaCustomers {
-  segments: { onlyOwn: number; onlyTrendyol: number; both: number };
+  // both = birden fazla kanaldan sipariş veren müşteri
+  segments: { onlyOwn: number; onlyTrendyol: number; onlyYemeksepeti: number; both: number };
   topCustomers: KomutaCustomerRow[];
 }
 
@@ -923,59 +997,73 @@ type CustAgg = {
   trendyolId: string | null;
   own: { revenue: number; orders: number };
   trendyol: { revenue: number; orders: number };
+  yemeksepeti: { revenue: number; orders: number };
 };
 
-// Kendi müşterileri telefonla, Trendyol müşterileri grup id ile gruplanır
-// (Trendyol telefonu maskeli/proxy olabilir). Kesişim ("Her İki Kanal") yalnız
-// gerçek telefonlar eşleşince oluşur.
+// Kendi ve Yemeksepeti müşterileri telefonla (Yemeksepeti gerçek numara verir),
+// Trendyol müşterileri grup id ile gruplanır (Trendyol telefonu maskeli/proxy
+// olabilir). Kesişim ("Birden fazla kanal") telefonlar eşleşince oluşur.
 export async function getKomutaCustomers(
   period: DashboardPeriod = "day",
   channel: Channel = "all",
   dayOffset = 0,
 ): Promise<KomutaCustomers> {
-  const wantOwn = channel !== "trendyol";
+  const wantOwn = channel !== "trendyol" && channel !== "yemeksepeti";
   const wantTy = channel === "all" || channel === "trendyol";
+  const wantYs = channel === "all" || channel === "yemeksepeti";
+  const w = periodWindows(period, dayOffset);
 
   const ownP = wantOwn
     ? (async () => {
         await connectDB();
-        const w = periodWindows(period, dayOffset);
         return OrderModel.find({
           ...ownSourceFilter(channel),
           status: { $ne: "cancelled" },
           createdAt: { $gte: new Date(w.start), $lt: new Date(w.end) },
         })
           .select({ total: 1, "customer.name": 1, "customer.phone": 1 })
-          .lean();
+          .lean() as Promise<unknown[]>;
       })()
     : Promise.resolve([] as unknown[]);
   const tyP = wantTy
     ? getTrendyolPeriodOrders(tyPeriod(period), refDateFor(period, dayOffset))
     : Promise.resolve([] as TrendyolPeriodOrder[]);
+  const ysP = wantYs
+    ? ysOverviewRows(w.start, w.end).then((r) => r.filter((o) => o.status !== "cancelled"))
+    : Promise.resolve([] as YsOverviewRow[]);
 
-  const [ownRows, tyOrders] = await Promise.all([ownP, tyP]);
+  const [ownRows, tyOrders, ysOrders] = await Promise.all([ownP, tyP, ysP]);
 
-  // Kendi: telefon anahtarı.
+  const empty = () => ({ revenue: 0, orders: 0 });
   const rows: CustAgg[] = [];
   const byPhone = new Map<string, CustAgg>();
+  const phoneRow = (phone: string, name: string | undefined) => {
+    let e = byPhone.get(phone);
+    if (!e) {
+      e = { name: name || "—", phone, trendyolId: null, own: empty(), trendyol: empty(), yemeksepeti: empty() };
+      byPhone.set(phone, e);
+      rows.push(e);
+    } else if ((!e.name || e.name === "—") && name) e.name = name;
+    return e;
+  };
+
+  // Kendi: telefon anahtarı.
   for (const raw of ownRows) {
     const o = raw as { total: number; customer?: { name?: string; phone?: string } };
     const phone = normPhone(o.customer?.phone);
     if (!phone) continue;
-    let e = byPhone.get(phone);
-    if (!e) {
-      e = {
-        name: o.customer?.name ?? "—",
-        phone,
-        trendyolId: null,
-        own: { revenue: 0, orders: 0 },
-        trendyol: { revenue: 0, orders: 0 },
-      };
-      byPhone.set(phone, e);
-      rows.push(e);
-    }
+    const e = phoneRow(phone, o.customer?.name);
     e.own.revenue += o.total;
     e.own.orders++;
+  }
+
+  // Yemeksepeti: telefon anahtarı (kendi müşteriyle aynı numara → aynı satır).
+  for (const o of ysOrders) {
+    const phone = normPhone(o.customer.phone);
+    if (!phone) continue;
+    const e = phoneRow(phone, o.customer.name);
+    e.yemeksepeti.revenue += o.total;
+    e.yemeksepeti.orders++;
   }
 
   // Trendyol: müşteri id anahtarı; telefon own ile eşleşirse o satıra eklenir.
@@ -1002,6 +1090,7 @@ export async function getKomutaCustomers(
           trendyolId: o.customerId,
           own: { revenue: 0, orders: 0 },
           trendyol: { revenue: 0, orders: 0 },
+          yemeksepeti: { revenue: 0, orders: 0 },
         };
         rows.push(e);
       }
@@ -1013,13 +1102,15 @@ export async function getKomutaCustomers(
 
   let onlyOwn = 0;
   let onlyTrendyol = 0;
+  let onlyYemeksepeti = 0;
   let both = 0;
   for (const e of rows) {
-    const ownHas = e.own.orders > 0;
-    const tyHas = e.trendyol.orders > 0;
-    if (ownHas && tyHas) both++;
-    else if (ownHas) onlyOwn++;
-    else onlyTrendyol++;
+    const has = [e.own.orders > 0, e.trendyol.orders > 0, e.yemeksepeti.orders > 0];
+    const n = has.filter(Boolean).length;
+    if (n > 1) both++;
+    else if (has[0]) onlyOwn++;
+    else if (has[1]) onlyTrendyol++;
+    else if (has[2]) onlyYemeksepeti++;
   }
 
   const topCustomers: KomutaCustomerRow[] = rows
@@ -1029,10 +1120,11 @@ export async function getKomutaCustomers(
       trendyolId: e.trendyolId,
       own: e.own,
       trendyol: e.trendyol,
-      total: e.own.revenue + e.trendyol.revenue,
+      yemeksepeti: e.yemeksepeti,
+      total: e.own.revenue + e.trendyol.revenue + e.yemeksepeti.revenue,
     }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 12);
 
-  return { segments: { onlyOwn, onlyTrendyol, both }, topCustomers };
+  return { segments: { onlyOwn, onlyTrendyol, onlyYemeksepeti, both }, topCustomers };
 }

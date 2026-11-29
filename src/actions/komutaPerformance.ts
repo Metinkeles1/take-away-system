@@ -16,6 +16,8 @@
 import { connectDB } from "@/lib/mongodb";
 import OrderModel from "@/models/Order";
 import TrendyolOrderModel from "@/models/TrendyolOrder";
+import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
+import { ysDistrict, ysLines, ysMoney, YS_MONEY_FIELDS, type YsPeriodDoc } from "@/lib/yemeksepeti/money";
 import { ensureTrendyolArchiveFresh, LIVE_MAX_AGE_MS } from "@/lib/trendyol/archive";
 import { periodWindows, DAY_MS, ISTANBUL_OFFSET_MS, type DashboardPeriod } from "@/lib/dashboardPeriods";
 import { courierKey, productKey, titleCaseTr } from "@/lib/performanceNames";
@@ -83,8 +85,10 @@ function ownSourceFilter(channel: Channel): Record<string, unknown> {
       : { source: channel };
 }
 
-const wantOwn = (c: Channel) => c !== "trendyol";
+const wantOwn = (c: Channel) => c !== "trendyol" && c !== "yemeksepeti";
 const wantTy = (c: Channel) => c === "all" || c === "trendyol";
+const wantYs = (c: Channel) => c === "all" || c === "yemeksepeti";
+const YS_CANCEL = /CANCEL|REJECT|EXPIRED/i;
 
 async function freshTrendyol(offset: number) {
   await ensureTrendyolArchiveFresh(offset === 0 ? { maxAgeMs: LIVE_MAX_AGE_MS } : {});
@@ -107,13 +111,14 @@ export interface ProductPerfRow {
   revenue: number;
   own: ChannelAmount;
   trendyol: ChannelAmount;
+  yemeksepeti: ChannelAmount;
   prevQty: number;
   baseAvg: number;
   /** Normale (4 dönem ort.) göre % değişim; normal 0 ise null. */
   changePct: number | null;
   status: ProductStatus;
   /** Eskiden yeniye; son eleman güncel dönem. */
-  history: { label: string; own: number; trendyol: number }[];
+  history: { label: string; own: number; trendyol: number; yemeksepeti: number }[];
   lastSoldAt: number | null;
 }
 
@@ -134,7 +139,7 @@ export interface ProductPerformance {
 
 interface Acc {
   names: Map<string, { qty: number; own: boolean }>;
-  hist: { own: ChannelAmount; trendyol: ChannelAmount }[];
+  hist: { own: ChannelAmount; trendyol: ChannelAmount; yemeksepeti: ChannelAmount }[];
   lastSoldAt: number;
 }
 
@@ -159,7 +164,7 @@ export async function getProductPerformance(
     lines?: { name?: string; quantity?: number; unitSellingPrice?: number }[];
   };
 
-  const [own, ty] = await Promise.all([
+  const [own, ty, ys] = await Promise.all([
     wantOwn(channel)
       ? (OrderModel.find({
           ...ownSourceFilter(channel),
@@ -177,10 +182,21 @@ export async function getProductPerformance(
           .select({ packageCreationDate: 1, lines: 1 })
           .lean() as unknown as Promise<TyRow[]>)
       : Promise.resolve([] as TyRow[]),
+    wantYs(channel)
+      ? (YemeksepetiOrderModel.find({
+          placedAt: { $gte: from, $lt: to },
+          status: { $not: YS_CANCEL },
+          liveState: { $not: YS_CANCEL },
+        })
+          .select({ orderId: 1, placedAt: 1, lines: 1, liveLines: 1 })
+          .lean() as unknown as Promise<YsPeriodDoc[]>)
+      : Promise.resolve([] as YsPeriodDoc[]),
   ]);
 
   const map = new Map<string, Acc>();
-  const add = (name: string | undefined, qty: number, revenue: number, ms: number, isOwn: boolean) => {
+  type Side = "own" | "trendyol" | "yemeksepeti";
+  const add = (name: string | undefined, qty: number, revenue: number, ms: number, side: Side) => {
+    const isOwn = side === "own";
     if (!name || !(qty > 0)) return;
     const k = windowIndex(wins, ms);
     if (k < 0) return;
@@ -190,7 +206,11 @@ export async function getProductPerformance(
     if (!a) {
       a = {
         names: new Map(),
-        hist: wins.map(() => ({ own: { qty: 0, revenue: 0 }, trendyol: { qty: 0, revenue: 0 } })),
+        hist: wins.map(() => ({
+          own: { qty: 0, revenue: 0 },
+          trendyol: { qty: 0, revenue: 0 },
+          yemeksepeti: { qty: 0, revenue: 0 },
+        })),
         lastSoldAt: 0,
       };
       map.set(key, a);
@@ -198,7 +218,7 @@ export async function getProductPerformance(
     const n = a.names.get(name) ?? { qty: 0, own: isOwn };
     n.qty += qty;
     a.names.set(name, n);
-    const slot = isOwn ? a.hist[k].own : a.hist[k].trendyol;
+    const slot = a.hist[k][side];
     slot.qty += qty;
     slot.revenue += revenue;
     if (ms > a.lastSoldAt) a.lastSoldAt = ms;
@@ -206,14 +226,18 @@ export async function getProductPerformance(
 
   for (const o of own) {
     const ms = new Date(o.createdAt).getTime();
-    for (const it of o.items ?? []) add(it.product?.name, it.quantity ?? 0, it.totalPrice ?? 0, ms, true);
+    for (const it of o.items ?? []) add(it.product?.name, it.quantity ?? 0, it.totalPrice ?? 0, ms, "own");
   }
   for (const o of ty) {
     const ms = o.packageCreationDate ? new Date(o.packageCreationDate).getTime() : 0;
     for (const l of o.lines ?? []) {
       const q = l.quantity ?? 1;
-      add(l.name, q, (l.unitSellingPrice ?? 0) * q, ms, false);
+      add(l.name, q, (l.unitSellingPrice ?? 0) * q, ms, "trendyol");
     }
+  }
+  for (const o of ys) {
+    const ms = o.placedAt ? new Date(o.placedAt).getTime() : 0;
+    for (const l of ysLines(o)) add(l.name, l.qty, l.amount, ms, "yemeksepeti");
   }
 
   const minBase = MIN_BASE[period];
@@ -221,8 +245,9 @@ export async function getProductPerformance(
   const rows: ProductPerfRow[] = [];
 
   for (const [key, a] of map) {
-    const q = (k: number) => a.hist[k].own.qty + a.hist[k].trendyol.qty;
-    const r = (k: number) => a.hist[k].own.revenue + a.hist[k].trendyol.revenue;
+    const q = (k: number) => a.hist[k].own.qty + a.hist[k].trendyol.qty + a.hist[k].yemeksepeti.qty;
+    const r = (k: number) =>
+      a.hist[k].own.revenue + a.hist[k].trendyol.revenue + a.hist[k].yemeksepeti.revenue;
     let baseSum = 0;
     for (let k = 1; k <= BASELINE; k++) baseSum += q(k);
     const qty = q(0);
@@ -251,12 +276,18 @@ export async function getProductPerformance(
       revenue: r(0),
       own: { ...a.hist[0].own },
       trendyol: { ...a.hist[0].trendyol },
+      yemeksepeti: { ...a.hist[0].yemeksepeti },
       prevQty: q(1),
       baseAvg,
       changePct,
       status,
       history: a.hist
-        .map((h, k) => ({ label: wins[k].label, own: h.own.qty, trendyol: h.trendyol.qty }))
+        .map((h, k) => ({
+          label: wins[k].label,
+          own: h.own.qty,
+          trendyol: h.trendyol.qty,
+          yemeksepeti: h.yemeksepeti.qty,
+        }))
         .reverse(),
       lastSoldAt: a.lastSoldAt || null,
     });
@@ -282,9 +313,9 @@ export async function getProductPerformance(
 
 // ═══ KURYELER ════════════════════════════════════════════════════════════════
 export interface SlowOrder {
-  id: string | null; // kendi sipariş id (linklenir); Trendyol'da null
+  id: string | null; // kendi sipariş id (linklenir); Trendyol'da null; Yemeksepeti'de orderId
   orderNumber: string;
-  channel: "own" | "trendyol";
+  channel: "own" | "trendyol" | "yemeksepeti";
   courier: string | null;
   minutes: number;
   at: number;
@@ -323,6 +354,7 @@ export interface CourierPerfRow {
   timed: number;
   own: number;
   trendyol: number;
+  yemeksepeti: number;
   activeDays: number;
   perDay: number;
   revenue: number;
@@ -368,7 +400,7 @@ export interface CourierPerformance {
 interface Delivery {
   id: string | null;
   orderNumber: string;
-  channel: "own" | "trendyol";
+  channel: "own" | "trendyol" | "yemeksepeti";
   courier: string | null;
   minutes: number | null; // süre kaydı yoksa ya da hatalıysa null
   at: number;
@@ -521,7 +553,7 @@ export async function getCourierPerformance(
     totalPrice?: number;
   };
 
-  const [target, own, ty] = await Promise.all([
+  const [target, own, ty, ys] = await Promise.all([
     getDeliveryTargetMin(),
     wantOwn(channel)
       ? (OrderModel.find({
@@ -563,6 +595,25 @@ export async function getCourierPerformance(
           })
           .lean() as unknown as Promise<TyRow[]>)
       : Promise.resolve([] as TyRow[]),
+    // Yemeksepeti: işletme teslimatlı → hepsini kendi kuryemiz taşır.
+    wantYs(channel)
+      ? (YemeksepetiOrderModel.find({
+          placedAt: { $gte: from, $lt: to },
+          $or: [{ deliveredAt: { $exists: true } }, { status: { $in: ["PICKED_UP", "DELIVERED"] } }],
+        })
+          .select({
+            ...YS_MONEY_FIELDS,
+            orderId: 1,
+            shortCode: 1,
+            placedAt: 1,
+            deliveryDurationMin: 1,
+            courier: 1,
+            district: 1,
+            city: 1,
+            "address.area": 1,
+          })
+          .lean() as unknown as Promise<YsPeriodDoc[]>)
+      : Promise.resolve([] as YsPeriodDoc[]),
   ]);
 
   const all: Delivery[] = [
@@ -590,6 +641,28 @@ export async function getCourierPerformance(
         amount,
         pay: tyPay(o.paymentKey, o.mealCardSource, amount),
       };
+    }),
+    ...ys.flatMap((o) => {
+      const m = ysMoney(o);
+      if (m.cancelled) return [];
+      const pay = { cash: 0, card: 0, mealCard: 0, online: 0 };
+      if (m.method === "cash") pay.cash = m.paid;
+      else if (m.method === "card") pay.card = m.paid;
+      else if (m.method === "meal_card") pay.mealCard = m.paid;
+      else pay.online = m.paid;
+      return [
+        {
+          id: o.orderId,
+          orderNumber: o.shortCode || o.orderId.split("-").pop() || o.orderId,
+          channel: "yemeksepeti" as const,
+          courier: o.courier?.trim() || null,
+          minutes: o.deliveryDurationMin && o.deliveryDurationMin > 0 ? o.deliveryDurationMin : null,
+          at: o.placedAt ? new Date(o.placedAt).getTime() : 0,
+          district: ysDistrict(o),
+          amount: m.paid,
+          pay,
+        },
+      ];
     }),
   ];
 
@@ -675,6 +748,7 @@ export async function getCourierPerformance(
       timed: mins.length,
       own: g.cur.filter((d) => d.channel === "own").length,
       trendyol: g.cur.filter((d) => d.channel === "trendyol").length,
+      yemeksepeti: g.cur.filter((d) => d.channel === "yemeksepeti").length,
       activeDays: days,
       perDay: g.cur.length / Math.max(1, days),
       revenue: g.cur.reduce((s, d) => s + d.amount, 0),

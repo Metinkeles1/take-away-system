@@ -105,6 +105,8 @@ export function YemeksepetiBridgeCard() {
             </button>
           </div>
 
+          {status?.configured && <BillingLine report={status.billing} />}
+
           <ol className="mb-3 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
             {STEPS.map((s) => (
               <li key={s}>{s}</li>
@@ -136,5 +138,26 @@ export function YemeksepetiBridgeCard() {
         </CardContent>
       </Card>
     </section>
+  );
+}
+
+// Hakediş (kesinti / eline kalan) otomatik çekme durumu — eklenti v0.8 raporu.
+function BillingLine({ report }: { report: YemeksepetiBridgeStatus["billing"] }) {
+  const learned = report?.learned;
+  const ok = !!learned?.detail && !report?.details?.error;
+  const text = !report
+    ? "Hakediş çekme: eklenti v0.8 henüz rapor göndermedi. Eklentiyi yeniden indirip kurun."
+    : !learned?.detail
+      ? "Hakediş çekme: panelde Geçmiş Siparişler'den bir siparişin detayını bir kez açın; eklenti sorguyu öğrensin."
+      : report.details?.error
+        ? `Hakediş çekme sorunlu (${formatAgo(report.at)}): ${report.details.error}`
+        : `Hakediş çekme çalışıyor · son tur ${formatAgo(report.at)}${
+            report.details ? ` · ${report.details.ok} sipariş güncellendi` : ""
+          }`;
+  return (
+    <div className="mb-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs">
+      <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} />
+      <span className="min-w-0 flex-1 wrap-break-word">{text}</span>
+    </div>
   );
 }

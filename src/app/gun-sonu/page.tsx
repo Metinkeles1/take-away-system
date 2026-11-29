@@ -31,6 +31,7 @@ import {
   scopeFromKey,
   shiftDay,
   trendyolNet,
+  yemeksepetiNet,
   type OrderFilter,
 } from "@/components/gun-sonu/meta";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -40,7 +41,8 @@ function buildShareText(r: EndOfDayReport): string {
   const ty = trendyolNet(r.trendyol);
   const tyShow = ty.available && (r.trendyol?.orderCount ?? 0) > 0;
   const own = ownNet(r);
-  const grand = ty.total + own.net;
+  const ys = yemeksepetiNet(r.yemeksepeti);
+  const grand = ty.total + own.net + ys.total;
   const lines: string[] = [
     `📊 Gün Sonu · ${formatDayTR(r.date)}`,
     "",
@@ -48,12 +50,24 @@ function buildShareText(r: EndOfDayReport): string {
   ];
   if (r.cancelledCount > 0) lines.push(`İptal: ${r.cancelledCount}`);
   lines.push("");
-  if (tyShow) lines.push(`🛵 Trendyol net: ${formatCurrency(ty.total)}`);
+  if (tyShow) {
+    lines.push(`🛵 Trendyol bankaya yatacak: ${formatCurrency(ty.bankNet)} (kapıda komisyonu düşülü)`);
+    if (ty.onsiteNet > EPSILON) lines.push(`   + kasada (kapıda alınan): ${formatCurrency(ty.onsiteNet)}`);
+    lines.push(`   = Trendyol net: ${formatCurrency(ty.total)}`);
+  }
   const cc = r.trendyol?.earnings?.creditCard;
   if (cc && cc.count > 0)
     lines.push(
       `🧾 Nakit fiş (Trendyol online kart): ${formatCurrency(cc.customerPaid ?? cc.gross)} (${cc.count} sipariş)`,
     );
+  if (ys.available && r.yemeksepeti) {
+    const t = ys.estimated ? "~" : "";
+    lines.push(`🛵 Yemeksepeti hesaba yatıracak: ${t}${formatCurrency(ys.bankNet)} (online − tüm kesintiler)`);
+    if (ys.onsiteNet > EPSILON) lines.push(`   + kasada (kapıda alınan, tam): ${formatCurrency(ys.onsiteNet)}`);
+    lines.push(`   = net kazanç: ${t}${formatCurrency(ys.total)} (kesinti −${formatCurrency(r.yemeksepeti.fees)})`);
+    for (const m of r.yemeksepeti.methods ?? [])
+      lines.push(`   • ${m.label}: ${formatCurrency(m.paid)} − ${formatCurrency(m.fees)} = ${formatCurrency(m.net)}`);
+  }
   if (own.net > EPSILON) lines.push(`💵 Kendi ödemeler (net): ${formatCurrency(own.net)}`);
   if (own.mealCut > EPSILON) lines.push(`   ↳ yemek kartı kesintisi: −${formatCurrency(own.mealCut)}`);
   lines.push(`✅ Net toplam: ${formatCurrency(grand)}`);

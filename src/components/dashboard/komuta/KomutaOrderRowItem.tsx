@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 
 import { type KomutaOrderRow } from "@/actions/komutaOverview";
 import { cn, formatCurrencyShort } from "@/lib/utils";
 import { ACCOUNT_BADGE_CLASS, accountColor } from "@/lib/integrations/trendyol/accountColors";
+import { YemeksepetiOrderSheet } from "./YemeksepetiOrderSheet";
 
 interface Props {
   row: KomutaOrderRow;
@@ -19,6 +21,8 @@ interface Props {
 // link; Trendyol → arşiv detay paneli (onTrendyolClick).
 export function KomutaOrderRowItem({ row: r, showDate, variant, onTrendyolClick }: Props) {
   const isTy = r.channel === "trendyol";
+  const isYs = r.channel === "yemeksepeti";
+  const [ysOpen, setYsOpen] = useState(false);
   const inner = (
     <>
       <span
@@ -39,10 +43,12 @@ export function KomutaOrderRowItem({ row: r, showDate, variant, onTrendyolClick 
             ? ACCOUNT_BADGE_CLASS[accountColor(r.account.color)]
             : isTy
               ? "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300"
-              : "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
+              : isYs
+                ? "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                : "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
         )}
       >
-        {r.account ? r.account.name : isTy ? "TY" : "Kendi"}
+        {r.account ? r.account.name : isTy ? "TY" : isYs ? "YS" : "Kendi"}
       </span>
       {variant === "line" ? (
         <>
@@ -86,6 +92,16 @@ export function KomutaOrderRowItem({ row: r, showDate, variant, onTrendyolClick 
       ? "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50"
       : "flex w-full items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:bg-accent";
 
+  if (isYs && r.id) {
+    return (
+      <>
+        <button type="button" className={cls} onClick={() => setYsOpen(true)}>
+          {inner}
+        </button>
+        {ysOpen && <YemeksepetiOrderSheet orderId={r.id} onClose={() => setYsOpen(false)} />}
+      </>
+    );
+  }
   if (r.id) {
     return (
       <Link href={`/orders/${r.id}`} className={cls}>

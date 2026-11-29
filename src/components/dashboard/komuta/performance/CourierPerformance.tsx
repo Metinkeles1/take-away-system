@@ -258,9 +258,9 @@ export function CourierPerformance({
                         </td>
                         <td className="px-2 py-2.5 text-right tabular-nums">
                           <span className="font-semibold">{r.count}</span>
-                          {channel === "all" && r.trendyol > 0 && (
+                          {channel === "all" && (r.trendyol > 0 || r.yemeksepeti > 0) && (
                             <span className="block text-[11px] text-muted-foreground">
-                              {r.own} kendi · {r.trendyol} TY
+                              {r.own} kendi · {r.trendyol} TY{r.yemeksepeti > 0 ? ` · ${r.yemeksepeti} YS` : ""}
                             </span>
                           )}
                         </td>
@@ -656,7 +656,7 @@ function SlowOrdersCard({
                 <span
                   className={cn(
                     "size-2 shrink-0 rounded-sm",
-                    o.channel === "own" ? "bg-blue-500" : "bg-orange-500",
+                    o.channel === "own" ? "bg-blue-500" : o.channel === "yemeksepeti" ? "bg-red-500" : "bg-orange-500",
                   )}
                 />
                 <span className="shrink-0">#{o.orderNumber}</span>
@@ -682,7 +682,7 @@ function SlowOrdersCard({
         const cls = "flex items-center justify-between gap-3 py-2";
         return (
           <li key={`${o.channel}-${o.orderNumber}`}>
-            {o.id ? (
+            {o.id && o.channel === "own" ? (
               <Link href={`/orders/${o.id}`} className={cn(cls, "rounded transition-colors hover:bg-muted/40")}>
                 {inner}
               </Link>

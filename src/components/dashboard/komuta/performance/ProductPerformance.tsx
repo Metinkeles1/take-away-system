@@ -307,12 +307,12 @@ export function ProductPerformance({
                         </td>
                         {showSplit && (
                           <td className="hidden px-2 py-2 lg:table-cell">
-                            <ChannelSplitBar own={r.own.qty} trendyol={r.trendyol.qty} />
+                            <ChannelSplitBar own={r.own.qty} trendyol={r.trendyol.qty} yemeksepeti={r.yemeksepeti.qty} />
                           </td>
                         )}
                         <td className="hidden px-2 py-2 sm:table-cell">
                           <Sparkline
-                            values={r.history.map((h) => h.own + h.trendyol)}
+                            values={r.history.map((h) => h.own + h.trendyol + h.yemeksepeti)}
                             tone={sparkTone(r)}
                           />
                         </td>
@@ -486,6 +486,7 @@ function SideList({
 const historyConfig = {
   own: { label: "Kendi", color: "#3b82f6" },
   trendyol: { label: "Trendyol", color: "#f97316" },
+  yemeksepeti: { label: "Yemeksepeti", color: "#dc2626" },
 } satisfies ChartConfig;
 
 function ProductDetailDialog({
@@ -530,14 +531,16 @@ function ProductDetailDialog({
                 <YAxis tickLine={false} axisLine={false} allowDecimals={false} fontSize={11} width={40} />
                 <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
                 <Bar dataKey="own" name="Kendi" stackId="a" fill="var(--color-own)" />
-                <Bar dataKey="trendyol" name="Trendyol" stackId="a" fill="var(--color-trendyol)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="trendyol" name="Trendyol" stackId="a" fill="var(--color-trendyol)" />
+                <Bar dataKey="yemeksepeti" name="Yemeksepeti" stackId="a" fill="var(--color-yemeksepeti)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ChartContainer>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <ChannelLegend />
+              <ChannelLegend ys={row.history.some((h) => h.yemeksepeti > 0)} />
               <span className="tabular-nums">
                 Bu dönem: Kendi {fmtInt(row.own.qty)} · Trendyol {fmtInt(row.trendyol.qty)}
+                {row.yemeksepeti.qty > 0 && ` · Yemeksepeti ${fmtInt(row.yemeksepeti.qty)}`}
               </span>
             </div>
 

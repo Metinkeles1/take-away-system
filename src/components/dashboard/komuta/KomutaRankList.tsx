@@ -14,6 +14,7 @@ export interface KomutaRankItem {
   secondary?: string; // sağ alt ikincil (örn. "%39")
   ownShare: number; // 0–100 — mavi (kendi) segment genişliği (maksa göre)
   tyShare: number; // 0–100 — turuncu (Trendyol) segment genişliği (maksa göre)
+  ysShare?: number; // 0–100 — kırmızı (Yemeksepeti) segment genişliği (maksa göre)
 }
 
 interface Props {
@@ -33,15 +34,20 @@ interface Props {
   className?: string;
 }
 
-function Legend() {
+function Legend({ ys }: { ys: boolean }) {
   return (
-    <div className="flex shrink-0 gap-3 text-xs">
+    <div className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 text-xs">
       <span className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-blue-500" /> Kendi
       </span>
       <span className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-orange-500" /> Trendyol
       </span>
+      {ys && (
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-red-500" /> Yemeksepeti
+        </span>
+      )}
     </div>
   );
 }
@@ -88,6 +94,7 @@ function RankBody({
               <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-muted">
                 <div className="h-full bg-blue-500" style={{ width: `${it.ownShare}%` }} />
                 <div className="h-full bg-orange-500" style={{ width: `${it.tyShare}%` }} />
+                {!!it.ysShare && <div className="h-full bg-red-500" style={{ width: `${it.ysShare}%` }} />}
               </div>
               {it.secondary && (
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -130,13 +137,14 @@ export function KomutaRankList({
   bare,
   className,
 }: Props) {
+  const hasYs = items.some((it) => (it.ysShare ?? 0) > 0);
   // Modal içi: çerçevesiz, tüm satırlar.
   if (bare) {
     return (
       <div>
         {showLegend && !isLoading && items.length > 0 && (
           <div className="mb-3 flex justify-end">
-            <Legend />
+            <Legend ys={hasYs} />
           </div>
         )}
         <RankBody
@@ -157,7 +165,7 @@ export function KomutaRankList({
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
           <CardTitle className="text-base">{title}</CardTitle>
-          {showLegend && !isLoading && items.length > 0 && <Legend />}
+          {showLegend && !isLoading && items.length > 0 && <Legend ys={hasYs} />}
         </div>
         {hint && !isLoading && items.length > 0 && (
           <p className="text-xs text-muted-foreground">{hint}</p>

@@ -28,11 +28,15 @@ export default function KomutaCustomersPage() {
   const openCustomerSplit = (c: KomutaCustomerRow) => {
     setSplit({
       title: c.name && c.name !== "—" ? c.name : c.phone ?? "Trendyol müşterisi",
-      subtitle: `${formatCurrencyShort(c.total)} · ${c.own.orders + c.trendyol.orders} sipariş · ${label}`,
+      subtitle: `${formatCurrencyShort(c.total)} · ${c.own.orders + c.trendyol.orders + c.yemeksepeti.orders} sipariş · ${label}`,
       own: { value: `${c.own.orders} sip · ${formatCurrencyShort(c.own.revenue)}`, raw: c.own.revenue },
       trendyol: {
         value: `${c.trendyol.orders} sip · ${formatCurrencyShort(c.trendyol.revenue)}`,
         raw: c.trendyol.revenue,
+      },
+      yemeksepeti: {
+        value: `${c.yemeksepeti.orders} sip · ${formatCurrencyShort(c.yemeksepeti.revenue)}`,
+        raw: c.yemeksepeti.revenue,
       },
       ordersQuery: {
         period,
@@ -61,7 +65,7 @@ export default function KomutaCustomersPage() {
         showLegend={channel === "all"}
         onCustomerClick={openCustomerSplit}
         cohorts={
-          channel !== "trendyol" ? (
+          channel === "yemeksepeti" ? null : channel !== "trendyol" ? (
             <>
               <SectionTitle>Sadakat · kendi siparişler</SectionTitle>
               <StatStrip className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">

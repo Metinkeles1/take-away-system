@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import OrderModel from "@/models/Order";
 import TrendyolOrderModel from "@/models/TrendyolOrder";
+import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import { ensureTrendyolArchiveFresh } from "@/lib/trendyol/archive";
 import { NON_REVENUE_STATUSES } from "@/lib/integrations/trendyol/packageUtils";
 import { istanbulDayStart } from "@/lib/datetime";
@@ -20,9 +21,10 @@ import { getCourierCallEnabled, getDeliveryTargetMin } from "@/actions/settings"
 export interface PanelSummary {
   own: number; // bugünkü sipariş (iptal hariç) — telefon/kendi kanallar
   trendyol: number;
+  yemeksepeti: number;
   cancelled: number;
   yesterdaySoFar: number; // dün aynı saate kadar gelen sipariş (adil kıyas)
-  hourly: { hour: number; own: number; trendyol: number }[]; // sipariş adedi
+  hourly: { hour: number; own: number; trendyol: number; yemeksepeti: number }[]; // sipariş adedi
   deliveredToday: number; // bizim kuryelerin bugün teslim ettiği
   avgDeliveryMin: number | null;
   onTimeCount: number; // hedef süre içinde teslim edilen
@@ -49,7 +51,8 @@ export async function getPanelSummary(): Promise<PanelSummary> {
   const yStart = todayStart - DAY_MS;
   const ySoFar = new Date(nowMs - DAY_MS);
 
-  const [ownDocs, tyDocs, ownYesterday, tyYesterday, ownDelivered, tyDelivered, cash, open, couriers, target, courierCallEnabled] =
+  const YS_CANCEL = /CANCEL|REJECT|EXPIRED/i;
+  const [ownDocs, tyDocs, ownYesterday, tyYesterday, ownDelivered, tyDelivered, cash, open, couriers, target, courierCallEnabled, ysDocs, ysYesterday, ysDelivered] =
     await Promise.all([
       OrderModel.find({ source: { $ne: "trendyol" }, createdAt: { $gte: new Date(todayStart) } })
         .select({ createdAt: 1, status: 1 })
@@ -87,9 +90,24 @@ export async function getPanelSummary(): Promise<PanelSummary> {
       getActiveCouriers(),
       getDeliveryTargetMin(),
       getCourierCallEnabled(),
+      // Yemeksepeti (eklentinin deposu) — bugünkü siparişler, dün bu saate kadar, teslim süreleri.
+      YemeksepetiOrderModel.find({ placedAt: { $gte: new Date(todayStart) } })
+        .select({ placedAt: 1, status: 1, liveState: 1 })
+        .lean(),
+      YemeksepetiOrderModel.countDocuments({
+        placedAt: { $gte: new Date(yStart), $lt: ySoFar },
+        status: { $not: YS_CANCEL },
+        liveState: { $not: YS_CANCEL },
+      }),
+      YemeksepetiOrderModel.find({
+        deliveredAt: { $gte: new Date(todayStart) },
+        deliveryDurationMin: { $gt: 0 },
+      })
+        .select({ deliveryDurationMin: 1 })
+        .lean(),
     ]);
 
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, own: 0, trendyol: 0 }));
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, own: 0, trendyol: 0, yemeksepeti: 0 }));
   const hourOf = (d: Date | string) => Math.min(23, Math.max(0, Math.floor((new Date(d).getTime() - todayStart) / HOUR_MS)));
 
   let own = 0;
@@ -113,14 +131,25 @@ export async function getPanelSummary(): Promise<PanelSummary> {
     if (o.packageCreationDate) hourly[hourOf(o.packageCreationDate)].trendyol++;
   }
 
-  const durations = [...ownDelivered, ...tyDelivered].map((d) => Number(d.deliveryDurationMin) || 0);
+  let yemeksepeti = 0;
+  for (const o of ysDocs) {
+    if (YS_CANCEL.test(o.status ?? "") || YS_CANCEL.test(o.liveState ?? "")) {
+      cancelled++;
+      continue;
+    }
+    yemeksepeti++;
+    if (o.placedAt) hourly[hourOf(o.placedAt)].yemeksepeti++;
+  }
+
+  const durations = [...ownDelivered, ...tyDelivered, ...ysDelivered].map((d) => Number(d.deliveryDurationMin) || 0);
   const deliveredToday = durations.length;
 
   return {
     own,
     trendyol,
+    yemeksepeti,
     cancelled,
-    yesterdaySoFar: ownYesterday + tyYesterday,
+    yesterdaySoFar: ownYesterday + tyYesterday + ysYesterday,
     hourly,
     deliveredToday,
     avgDeliveryMin: deliveredToday ? Math.round(durations.reduce((s, m) => s + m, 0) / deliveredToday) : null,

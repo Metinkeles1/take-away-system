@@ -21,6 +21,14 @@ import {
   getTrendyolDashboardStats,
   type TrendyolCategoryEarning,
 } from "@/actions/trendyolDashboard";
+import {
+  ysDistrict,
+  ysFeeRatio,
+  ysLines,
+  ysMoney,
+  ysOrdersBetween,
+  type YsPeriodDoc,
+} from "@/lib/yemeksepeti/money";
 
 // ─── Tipler ──────────────────────────────────────────────────────────────────
 export type PaymentKey = "cash" | "card" | "online" | "meal_card" | "iban";
@@ -111,6 +119,54 @@ export interface EndOfDayTrendyol {
   earnings?: EndOfDayTrendyolEarnings | null;
   // Temiz kategori dökümü (Trendyol sekmesinde gösterilir). Eski snapshot'larda yok.
   lines?: EndOfDayTrendyolLine[];
+  // Kapıda alınan para yönteme göre (arşivden, müşterinin ödediği) — kasa sayımı
+  // bunu tam tutarıyla bekler. Eski snapshot'larda yok.
+  doorPaid?: { cash: number; card: number };
+}
+
+// Yemeksepeti o günün özeti — eklentinin getirdiği kayıtlardan (YemeksepetiOrder).
+// Kesinti kalemleri Yemeksepeti'nin kendi faturasından; henüz kesinleşmeyen
+// siparişler son siparişlerin ortalama kesinti oranıyla TAHMİN edilir.
+//   online  → para Yemeksepeti'nin ödemesiyle bankaya gelir
+//   onDoor  → para kapıda (kasaya) alındı; kesinti ödemeden düşülür
+export interface EndOfDayYsGroup {
+  count: number;
+  paid: number; // müşterilerin ödediği
+  fees: number; // Yemeksepeti kesintisi (kesin + tahmini)
+  net: number; // eline kalan
+}
+
+export interface EndOfDayYemeksepeti {
+  orderCount: number; // iptal hariç
+  cancelledCount: number;
+  listPrice: number; // indirimsiz sepet toplamı
+  customerPaid: number;
+  vendorDiscount: number; // senin karşıladığın indirim (ödenene zaten yansımış)
+  online: EndOfDayYsGroup;
+  onDoor: EndOfDayYsGroup;
+  // Kesinleşmiş siparişlerin kesinti kalemleri.
+  commission: number;
+  joker: number;
+  tax: number;
+  otherFees: number; // kesinleşmiş ama joker/KDV dökümü gelmemiş (ya da kalemlere sığmayan) kesinti
+  estimatedFees: number; // henüz kesinleşmemiş siparişlerin tahmini kesintisi
+  estimatedCount: number; // hakedişi kesinleşmemiş sipariş sayısı
+  fees: number;
+  net: number;
+  lines: EndOfDayTrendyolLine[]; // yöntem dökümü (online / kapıda nakit / kapıda kart)
+  // Ödeme türüne göre kazanç: alınan − kesinti = net. Eski snapshot'larda yok.
+  methods?: EndOfDayYsMethod[];
+}
+
+export interface EndOfDayYsMethod {
+  key: "online" | "cash" | "card" | "meal_card";
+  label: string;
+  onDoor: boolean;
+  count: number;
+  paid: number;
+  fees: number;
+  net: number;
+  estimatedCount: number;
 }
 
 export interface EndOfDayReport {
@@ -152,6 +208,9 @@ export interface EndOfDayReport {
 
   // Trendyol o günün özeti (rapora dahil edilmiştir). Okunamadıysa available=false.
   trendyol: EndOfDayTrendyol | null;
+  // Yemeksepeti o günün özeti (rapora dahil). O gün sipariş yoksa null; eski
+  // snapshot'larda alan yok.
+  yemeksepeti?: EndOfDayYemeksepeti | null;
 }
 
 // "YYYY-MM-DD" Istanbul gününün UTC başlangıç/bitiş sınırlarını döner.
@@ -246,6 +305,24 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     // içinde yakalayıp error'lu boş istatistik döner; yine de güvence için sar.
     getTrendyolDashboardStats("today", trendyolRefTs).catch(() => null),
   ]);
+  // Trendyol kapıda nakit / kart (kasaya giren) — arşivden.
+  const tyDoorPaid = await TrendyolOrderModel.find({
+    packageCreationDate: { $gte: start, $lt: end },
+    paymentKey: { $in: ["cash", "card"] },
+    packageStatus: { $nin: ["Cancelled", "UnSupplied"] },
+  })
+    .select({ paymentKey: 1, netTotal: 1, totalPrice: 1 })
+    .lean<{ paymentKey?: string; netTotal?: number; totalPrice?: number }[]>()
+    .then((rows) => {
+      const out = { cash: 0, card: 0 };
+      for (const r of rows) out[r.paymentKey === "card" ? "card" : "cash"] += r.netTotal || r.totalPrice || 0;
+      return out;
+    })
+    .catch(() => undefined);
+  const ys = await ysDaySummary(start, end).catch((err) => {
+    console.warn("[gün sonu yemeksepeti]", err);
+    return null;
+  });
 
   const paymentMap: Record<string, EndOfDayBreakdownRow> = {};
   for (const k of PAYMENT_KEYS) paymentMap[k] = { key: k, count: 0, amount: 0 };
@@ -459,6 +536,7 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
           }
         : null,
       lines: tLines,
+      doorPaid: tyDoorPaid,
     };
 
     packageCount += trendyol.orderCount;
@@ -491,6 +569,22 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     };
   }
 
+  // ─── Yemeksepeti — ciroya, kanala ve ödeme kırılımına ekle ─────────
+  // Kasa sayımı (localPaymentBreakdown) Trendyol'daki gibi platformu HARİÇ tutar.
+  if (ys) {
+    packageCount += ys.summary.orderCount;
+    totalRevenue += ys.summary.customerPaid;
+    cancelledCount += ys.summary.cancelledCount;
+    paidAmount += ys.summary.customerPaid;
+    sourceMap.yemeksepeti.count += ys.summary.orderCount;
+    sourceMap.yemeksepeti.amount += ys.summary.customerPaid;
+    for (const [method, v] of ys.byMethod) {
+      if (!paymentMap[method]) continue;
+      paymentMap[method].count += v.count;
+      paymentMap[method].amount += v.amount;
+    }
+  }
+
   const paymentBreakdown = Object.values(paymentMap)
     .filter((r) => r.count > 0)
     .sort((a, b) => b.amount - a.amount);
@@ -520,7 +614,103 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     corporateOpen,
     corporateVoucherCount: vouchers.length,
     trendyol: trendyolSummary,
+    yemeksepeti: ys?.summary ?? null,
   };
+}
+
+const YS_LINE_LABEL: Record<string, string> = {
+  online: "Online kart",
+  cash: "Kapıda nakit",
+  card: "Kapıda kart",
+  meal_card: "Kapıda yemek kartı",
+};
+
+// Günün Yemeksepeti özeti. O gün hiç sipariş yoksa null.
+async function ysDaySummary(
+  start: Date,
+  end: Date,
+): Promise<{ summary: EndOfDayYemeksepeti; byMethod: Map<PaymentKey, { count: number; amount: number }> } | null> {
+  const [docs, ratio] = await Promise.all([ysOrdersBetween(start, end), ysFeeRatio()]);
+  if (docs.length === 0) return null;
+  const zero = (): EndOfDayYsGroup => ({ count: 0, paid: 0, fees: 0, net: 0 });
+  const s: EndOfDayYemeksepeti = {
+    orderCount: 0,
+    cancelledCount: 0,
+    listPrice: 0,
+    customerPaid: 0,
+    vendorDiscount: 0,
+    online: zero(),
+    onDoor: zero(),
+    commission: 0,
+    joker: 0,
+    tax: 0,
+    otherFees: 0,
+    estimatedFees: 0,
+    estimatedCount: 0,
+    fees: 0,
+    net: 0,
+    lines: [],
+  };
+  const byMethod = new Map<PaymentKey, { count: number; amount: number }>();
+  const lineMap = new Map<string, EndOfDayTrendyolLine>();
+  const methodMap = new Map<string, EndOfDayYsMethod>();
+  for (const d of docs) {
+    const m = ysMoney(d, ratio);
+    if (m.cancelled) {
+      s.cancelledCount++;
+      continue;
+    }
+    s.orderCount++;
+    s.listPrice += m.listPrice;
+    s.customerPaid += m.paid;
+    s.vendorDiscount += m.vendorDiscount;
+    const g = m.onDoor ? s.onDoor : s.online;
+    g.count++;
+    g.paid += m.paid;
+    g.fees += m.fees;
+    g.net += m.net;
+    s.fees += m.fees;
+    s.net += m.net;
+    if (m.final) {
+      const known = (m.commission ?? 0) + (m.joker ?? 0) + (m.tax ?? 0);
+      s.commission += m.commission ?? 0;
+      s.joker += m.joker ?? 0;
+      s.tax += m.tax ?? 0;
+      s.otherFees += m.fees - known;
+    } else {
+      s.estimatedFees += m.fees;
+      s.estimatedCount++;
+    }
+    const bm = byMethod.get(m.method) ?? { count: 0, amount: 0 };
+    bm.count++;
+    bm.amount += m.paid;
+    byMethod.set(m.method, bm);
+    const mm = methodMap.get(m.method) ?? {
+      key: m.method,
+      label: YS_LINE_LABEL[m.method],
+      onDoor: m.onDoor,
+      count: 0,
+      paid: 0,
+      fees: 0,
+      net: 0,
+      estimatedCount: 0,
+    };
+    mm.count++;
+    mm.paid += m.paid;
+    mm.fees += m.fees;
+    mm.net += m.net;
+    if (!m.final) mm.estimatedCount++;
+    methodMap.set(m.method, mm);
+    const label = YS_LINE_LABEL[m.method];
+    const line = lineMap.get(label) ?? { label, group: m.onDoor ? "onsite" : "online", count: 0, gross: 0 };
+    line.count++;
+    line.gross += m.paid;
+    lineMap.set(label, line);
+  }
+  s.lines = [...lineMap.values()].sort((a, b) => b.gross - a.gross);
+  const ORDER = ["online", "cash", "card", "meal_card"];
+  s.methods = [...methodMap.values()].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+  return { summary: s, byMethod };
 }
 
 // ─── Günün sipariş listesi (kendi + Trendyol) ───────────────────────────────────
@@ -543,9 +733,9 @@ export interface EndOfDayOrderItem {
 
 export interface EndOfDayOrder {
   key: string; // kanal + no — liste anahtarı
-  id: string | null; // kendi sipariş id'si (/orders/:id); Trendyol'da null
+  id: string | null; // kendi sipariş id'si (/orders/:id); Trendyol'da null, Yemeksepeti'de orderId
   orderNumber: string;
-  channel: "own" | "trendyol";
+  channel: "own" | "trendyol" | "yemeksepeti";
   customer: string;
   createdAt: number; // ms
   time: string; // HH:MM (Istanbul)
@@ -683,7 +873,7 @@ export async function getEndOfDayOrders(dateStr?: string): Promise<EndOfDayOrder
     createdAt: Date;
   };
 
-  const [own, tyFirst, deliveryTargetMin, accountLabel] = await Promise.all([
+  const [own, tyFirst, deliveryTargetMin, accountLabel, ysDocs, ysRatio] = await Promise.all([
     OrderModel.find({ createdAt: { $gte: start, $lt: end } })
       .select({
         id: 1,
@@ -707,6 +897,8 @@ export async function getEndOfDayOrders(dateStr?: string): Promise<EndOfDayOrder
     tyDayOrders(start, end),
     getDeliveryTargetMin(),
     trendyolAccountLabeler(),
+    ysOrdersBetween(start, end).catch(() => [] as YsPeriodDoc[]),
+    ysFeeRatio().catch(() => undefined),
   ]);
 
   // Yemek kartının kaynağı (online / kapıda kod) arşive sonradan eklendi. O günün
@@ -815,9 +1007,44 @@ export async function getEndOfDayOrders(dateStr?: string): Promise<EndOfDayOrder
         })(),
       };
     }),
+    ...ysDocs.map((d): EndOfDayOrder => ysDayOrder(d, ysRatio, start)),
   ].sort((a, b) => b.createdAt - a.createdAt);
 
   return { orders, deliveryTargetMin };
+}
+
+const YS_STATUS = (d: YsPeriodDoc, cancelled: boolean): DayOrderStatus =>
+  cancelled ? "cancelled" : d.deliveredAt || d.status === "PICKED_UP" || d.status === "DELIVERED" ? "delivered" : "active";
+
+function ysDayOrder(d: YsPeriodDoc, ratio: number | undefined, dayStart: Date): EndOfDayOrder {
+  const m = ysMoney(d, ratio);
+  const ms = d.placedAt ? new Date(d.placedAt).getTime() : dayStart.getTime();
+  const lines = ysLines(d);
+  const status = YS_STATUS(d, m.cancelled);
+  return {
+    key: `ys:${d.orderId}`,
+    id: d.orderId,
+    orderNumber: d.shortCode || d.orderId.split("-").pop() || d.orderId,
+    channel: "yemeksepeti",
+    customer: d.customerName?.trim() || "Yemeksepeti müşterisi",
+    createdAt: ms,
+    time: istanbulHHMM(new Date(ms)),
+    total: m.paid,
+    discount: m.vendorDiscount,
+    net: m.cancelled ? 0 : m.net,
+    netEstimated: !m.final,
+    method: m.method,
+    mealCardBrand: m.method === "meal_card" ? "Diğer" : null,
+    split: null,
+    onDoor: m.onDoor,
+    courier: d.courier || null,
+    durationMin: d.deliveryDurationMin ?? null,
+    status,
+    open: false,
+    itemCount: lines.reduce((s, l) => s + l.qty, 0),
+    items: status === "cancelled" ? [] : spreadItems(lines, m.paid, m.net),
+    district: ysDistrict(d),
+  };
 }
 
 // ─── Snapshot (dondurulmuş gün sonu) ───────────────────────────────────────────

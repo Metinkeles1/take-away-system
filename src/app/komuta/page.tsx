@@ -86,8 +86,8 @@ export default function KomutaOverviewPage() {
 
   // ─── Kanal oranı — yalnız "Hepsi"de anlamlı ───
   const bd = data?.breakdown;
-  const splitBar = (own: number, ty: number, fmt: (n: number) => string) =>
-    channel === "all" && bd ? <ChannelSplitBar own={own} trendyol={ty} format={fmt} /> : null;
+  const splitBar = (own: number, ty: number, fmt: (n: number) => string, ys = 0) =>
+    channel === "all" && bd ? <ChannelSplitBar own={own} trendyol={ty} yemeksepeti={ys} format={fmt} /> : null;
 
   // ─── İptal — kendi (DB) + Trendyol (API) birleşik; Sipariş hücresinin altında ───
   const tyOps = data?.trendyolOps;
@@ -116,6 +116,7 @@ export default function KomutaOverviewPage() {
     t && t.orderCount > 0 ? t.revenue / t.orderCount : null;
   const ownAvg = avgOf(bd?.own);
   const tyAvg = avgOf(bd?.trendyol);
+  const ysAvg = avgOf(bd?.yemeksepeti);
   const basketLine =
     channel === "all" && (ownAvg !== null || tyAvg !== null) ? (
       <div className="flex flex-wrap justify-between gap-x-2 text-[11px] tabular-nums text-muted-foreground">
@@ -127,6 +128,12 @@ export default function KomutaOverviewPage() {
           <span className="size-1.5 rounded-full bg-orange-500" />
           {tyAvg !== null ? formatCurrencyShort(tyAvg) : "—"}
         </span>
+        {ysAvg !== null && (
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-red-500" />
+            {formatCurrencyShort(ysAvg)}
+          </span>
+        )}
       </div>
     ) : null;
 
@@ -141,6 +148,7 @@ export default function KomutaOverviewPage() {
     primary: `${p.quantity} adet · ${formatCurrencyShort(p.revenue)}`,
     ownShare: (p.own.quantity / maxProductQty) * 100,
     tyShare: (p.trendyol.quantity / maxProductQty) * 100,
+    ysShare: (p.yemeksepeti.quantity / maxProductQty) * 100,
   }));
   const modalProductItems = productSort === "most" ? productItems : [...productItems].reverse();
 
@@ -152,6 +160,7 @@ export default function KomutaOverviewPage() {
     primary: `${formatCurrencyShort(p.amount)} · %${Math.round((p.amount / paymentTotal) * 100)}`,
     ownShare: (p.own / maxPayAmount) * 100,
     tyShare: (p.trendyol / maxPayAmount) * 100,
+    ysShare: (p.yemeksepeti / maxPayAmount) * 100,
   }));
 
   const regions = operations?.regions ?? [];
@@ -162,6 +171,7 @@ export default function KomutaOverviewPage() {
     primary: `${r.total} sip · ${formatCurrencyShort(r.revenue)}`,
     ownShare: (r.own / maxRegion) * 100,
     tyShare: (r.trendyol / maxRegion) * 100,
+    ysShare: (r.yemeksepeti / maxRegion) * 100,
   }));
 
   // Satıra tıkla → kanal kırılımı yan panel ("kimde ne kadar").
@@ -176,6 +186,10 @@ export default function KomutaOverviewPage() {
         value: `${p.trendyol.quantity} adet · ${formatCurrencyShort(p.trendyol.revenue)}`,
         raw: p.trendyol.quantity,
       },
+      yemeksepeti: {
+        value: `${p.yemeksepeti.quantity} adet · ${formatCurrencyShort(p.yemeksepeti.revenue)}`,
+        raw: p.yemeksepeti.quantity,
+      },
       ordersQuery: { period, channel, dayOffset, productName: p.name },
     });
   };
@@ -189,6 +203,7 @@ export default function KomutaOverviewPage() {
             amount: formatCurrencyShort(b.amount),
             own: b.own,
             trendyol: b.trendyol,
+            yemeksepeti: b.yemeksepeti,
           }))
         : undefined;
     setSplit({
@@ -196,6 +211,7 @@ export default function KomutaOverviewPage() {
       subtitle: `${formatCurrencyShort(p.amount)} · ${label}`,
       own: { value: formatCurrencyShort(p.own), raw: p.own },
       trendyol: { value: formatCurrencyShort(p.trendyol), raw: p.trendyol },
+      yemeksepeti: { value: formatCurrencyShort(p.yemeksepeti), raw: p.yemeksepeti },
       brands,
       ordersQuery: { period, channel, dayOffset, method: p.key },
     });
@@ -210,6 +226,10 @@ export default function KomutaOverviewPage() {
       trendyol: {
         value: `${r.trendyol} sip · ${formatCurrencyShort(r.trendyolRevenue)}`,
         raw: r.trendyol,
+      },
+      yemeksepeti: {
+        value: `${r.yemeksepeti} sip · ${formatCurrencyShort(r.yemeksepetiRevenue)}`,
+        raw: r.yemeksepeti,
       },
       ordersQuery: { period, channel, dayOffset, district: r.name },
     });
@@ -230,7 +250,7 @@ export default function KomutaOverviewPage() {
           comparisonLabel={compareLabel}
           isLoading={isLoading}
           onClick={openAllOrders}
-          footer={splitBar(bd?.own.revenue ?? 0, bd?.trendyol.revenue ?? 0, formatCurrencyShort)}
+          footer={splitBar(bd?.own.revenue ?? 0, bd?.trendyol.revenue ?? 0, formatCurrencyShort, bd?.yemeksepeti.revenue)}
         />
         <KomutaMetricCard
           label="Net (cebe giren)"
@@ -240,7 +260,7 @@ export default function KomutaOverviewPage() {
           accent
           isLoading={isLoading}
           onClick={openAllOrders}
-          footer={splitBar(bd?.own.net ?? 0, bd?.trendyol.net ?? 0, formatCurrencyShort)}
+          footer={splitBar(bd?.own.net ?? 0, bd?.trendyol.net ?? 0, formatCurrencyShort, bd?.yemeksepeti.net)}
         />
         <KomutaMetricCard
           label="Sipariş"
@@ -250,9 +270,9 @@ export default function KomutaOverviewPage() {
           isLoading={isLoading}
           onClick={openAllOrders}
           footer={
-            splitBar(bd?.own.orderCount ?? 0, bd?.trendyol.orderCount ?? 0, fmtInt) || cancelLine ? (
+            splitBar(bd?.own.orderCount ?? 0, bd?.trendyol.orderCount ?? 0, fmtInt, bd?.yemeksepeti.orderCount) || cancelLine ? (
               <>
-                {splitBar(bd?.own.orderCount ?? 0, bd?.trendyol.orderCount ?? 0, fmtInt)}
+                {splitBar(bd?.own.orderCount ?? 0, bd?.trendyol.orderCount ?? 0, fmtInt, bd?.yemeksepeti.orderCount)}
                 {cancelLine}
               </>
             ) : null
@@ -319,7 +339,7 @@ export default function KomutaOverviewPage() {
           isLoading={isLoading}
           emptyText="Bu dönemde satış yok."
           showLegend={showLegend}
-          hint="Satıra tıkla → kendi/Trendyol kırılımı"
+          hint="Satıra tıkla → kanal kırılımı"
           onItemClick={openProductSplit}
           maxItems={5}
           onShowAll={() => setAllProductsOpen(true)}
@@ -354,7 +374,7 @@ export default function KomutaOverviewPage() {
           <DialogHeader>
             <DialogTitle>{productSort === "most" ? "En çok satan ürünler" : "En az satan ürünler"}</DialogTitle>
             <DialogDescription>
-              {label} · {splitProducts.length} ürün · satıra tıkla → kendi/Trendyol kırılımı
+              {label} · {splitProducts.length} ürün · satıra tıkla → kanal kırılımı
             </DialogDescription>
           </DialogHeader>
           <Segmented

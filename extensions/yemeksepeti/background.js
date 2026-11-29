@@ -150,7 +150,70 @@ async function bgDispatch(req) {
   return { status: res.status, text: text.slice(0, 200_000) };
 }
 
+// ── Hakediş otomatik çekme (v0.8) ────────────────────────────────────────────
+// Sayfadan gidemezse geçmiş/detay sorgusu buradan gönderilir. Yalnız
+// …portal.restaurant/graphql adresine POST kabul edilir (okuma sorgusu).
+const GQL_URL = /^https:\/\/[a-z0-9.-]+\.portal\.restaurant\/graphql(\?|$)/i;
+const GQL_RULE_ID = 7102;
+
+async function setGqlOriginRule(panelOrigin) {
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [GQL_RULE_ID],
+      addRules: [
+        {
+          id: GQL_RULE_ID,
+          priority: 1,
+          action: {
+            type: "modifyHeaders",
+            requestHeaders: [
+              { header: "origin", operation: "set", value: panelOrigin },
+              { header: "referer", operation: "set", value: `${panelOrigin}/` },
+            ],
+          },
+          condition: { urlFilter: "||portal.restaurant/graphql", requestMethods: ["post"], tabIds: [-1] },
+        },
+      ],
+    });
+  } catch {
+    /* izin yoksa Origin değişmeden gider */
+  }
+}
+
+async function bgGql(req) {
+  const url = String(req?.url || "");
+  if (!GQL_URL.test(url)) return { error: "geçersiz adres" };
+  if (typeof req.body !== "string" || req.body.length > 20_000 || /\bmutation\b/i.test(req.body)) {
+    return { error: "geçersiz içerik" };
+  }
+  const panelOrigin = String(req.panelOrigin || "");
+  if (PANEL_ORIGIN.test(panelOrigin)) await setGqlOriginRule(panelOrigin);
+  const headers = {};
+  for (const [k, v] of Object.entries(req.headers || {})) {
+    if (typeof v === "string" && /^[a-z0-9-]+$/i.test(k)) headers[k] = v;
+  }
+  const res = await fetch(url, { method: "POST", headers, body: req.body, credentials: "include" });
+  const text = await res.text().catch(() => "");
+  return { status: res.status, text: text.slice(0, 300_000) };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === "ys-billing-jobs") {
+    api("/api/yemeksepeti/billing", { method: "GET" })
+      .then((json) => sendResponse({ orderIds: json?.orderIds ?? [] }))
+      .catch(() => sendResponse({ orderIds: [] }));
+    return true;
+  }
+  if (msg?.type === "ys-billing-report" && msg.report) {
+    api("/api/yemeksepeti/billing", { method: "POST", body: JSON.stringify(msg.report) }).catch(() => {});
+    return false;
+  }
+  if (msg?.type === "ys-bg-gql" && msg.req) {
+    bgGql(msg.req)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ error: String(err?.message || err).slice(0, 300) }));
+    return true;
+  }
   if (msg?.type === "ys-captures" && Array.isArray(msg.captures)) {
     send(msg.captures);
     return false;

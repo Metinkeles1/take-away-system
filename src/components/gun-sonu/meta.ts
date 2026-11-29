@@ -5,6 +5,7 @@ import type {
   EndOfDayReport,
   EndOfDaySplitPart,
   EndOfDayTrendyol,
+  EndOfDayYemeksepeti,
 } from "@/actions/endOfDay";
 import { MEAL_CARD_PROVIDER_CUT } from "@/lib/commission";
 
@@ -29,7 +30,7 @@ export const METHOD_META: Record<
 };
 export const METHOD_ORDER = ["cash", "card", "meal_card", "online", "iban", "other"];
 
-export const CHANNEL_DOT = { own: "bg-blue-500", trendyol: "bg-orange-500" } as const;
+export const CHANNEL_DOT = { own: "bg-blue-500", trendyol: "bg-orange-500", yemeksepeti: "bg-red-500" } as const;
 
 // Sipariş listesinin filtresi. scope = Para Defteri'nde seçilen satır
 // ("Kendi · Nakit", "Yemek kartı · Multinet"…); kurye/durum/arama listenin kendi
@@ -37,7 +38,7 @@ export const CHANNEL_DOT = { own: "bg-blue-500", trendyol: "bg-orange-500" } as 
 export interface LedgerScope {
   key: string; // defter satırı anahtarı (seçili satırı vurgulamak için)
   label: string;
-  channel?: "own" | "trendyol";
+  channel?: "own" | "trendyol" | "yemeksepeti";
   methods?: string[];
   brand?: string; // yemek kartı markası
   onDoor?: boolean; // Trendyol: kapıda (true) / online (false)
@@ -58,6 +59,9 @@ export function scopeFromKey(key: string, name?: string): LedgerScope | undefine
     if (!/^\d{1,20}$/.test(account)) return undefined;
     return { key, label: name ? `Trendyol · ${name}` : "Trendyol işletmesi", channel: "trendyol", account };
   }
+  if (key === "ys-bank") return { key, label: "Yemeksepeti · online", channel: "yemeksepeti", onDoor: false };
+  if (key === "ys-door") return { key, label: "Yemeksepeti · kapıda", channel: "yemeksepeti", onDoor: true };
+  if (key === "ch-yemeksepeti") return { key, label: "Yemeksepeti", channel: "yemeksepeti" };
   if (key === "ch-own") return { key, label: "Kendi", channel: "own" };
   if (key === "ch-trendyol") return { key, label: "Trendyol", channel: "trendyol" };
   if (key.startsWith("own-meal-")) {
@@ -306,16 +310,53 @@ export function formatDayTR(iso: string): string {
   });
 }
 
-// Trendyol'un sana fiilen geçen neti — TEK KAYNAK (özet, Kasa sekmesi, paylaşım).
-//   bankNet   = online (kredi kartı + yemek kartı) bankaya yatacak net
-//   onsiteNet = kapıda/kod ile elden tahsil, komisyon sonrası net
+// Trendyol'un sana fiilen geçen neti — TEK KAYNAK (defter, fiş, paylaşım).
+// Yemeksepeti ile aynı kural: kapıda siparişlerin komisyonu kasadan değil,
+// Trendyol'un yatıracağı paradan düşülür.
+//   bankNet       = online (kredi kartı + yemek kartı) neti − kapıda siparişlerin komisyonu
+//   onsiteNet     = kapıda alınanın tamamı (kodla yemek kartında sağlayıcı %10'u düşülü)
+//   doorCommission= kapıda siparişlerin Trendyol komisyonu (bankNet'ten düşülen)
+//   total         = bankNet + onsiteNet = eline geçen net (değişmedi)
 // earnings yoksa (eski snapshot) netRevenue'ya düşeriz.
 export function trendyolNet(ty: EndOfDayTrendyol | null) {
-  if (!ty?.available) return { available: false, bankNet: 0, onsiteNet: 0, total: 0 };
+  const none = { available: false, bankNet: 0, onsiteNet: 0, total: 0, onlineNet: 0, doorPaid: 0, doorCommission: 0, doorNet: 0 };
+  if (!ty?.available) return none;
   const e = ty.earnings;
-  const bankNet = e?.totalBankNet ?? ty.netRevenue ?? 0;
-  const onsiteNet = e?.onDelivery?.bankNet ?? 0;
-  return { available: true, bankNet, onsiteNet, total: bankNet + onsiteNet };
+  const onlineNet = e?.totalBankNet ?? ty.netRevenue ?? 0;
+  const door = e?.onDelivery;
+  const doorPaid = door ? (door.customerPaid ?? door.gross) : 0;
+  const doorCommission = door ? Math.max(doorPaid - door.trendyolNet, 0) : 0;
+  const doorNet = door?.bankNet ?? 0; // komisyon + kod kesintisi sonrası
+  const onsiteNet = doorNet + doorCommission; // = kapıda alınan − kod kesintisi
+  const bankNet = onlineNet - doorCommission;
+  return { available: true, bankNet, onsiteNet, total: bankNet + onsiteNet, onlineNet, doorPaid, doorCommission, doorNet };
+}
+
+// Yemeksepeti — Trendyol'daki gibi hakediş (bankaya) ile kapıda (kasada) AYRI.
+// Yemeksepeti kapıda siparişlerin kesintisini de online ödemeden düşer:
+//   bankNet   = online ödenen − TÜM kesintiler (kapıda siparişlerinki dahil)
+//   onsiteNet = kapıda alınan paranın tamamı (kasada; hakedişe dahil DEĞİL)
+// total = bankNet + onsiteNet = eline kalan net. Eski snapshot'ta alan yok.
+// Ödeme türü dökümü — eski snapshot'ta yoksa online / kapıda gruplarından kurulur.
+export function yemeksepetiMethods(ys: EndOfDayYemeksepeti) {
+  if (ys.methods?.length) return ys.methods;
+  const out = [];
+  if (ys.online.count > 0)
+    out.push({ key: "online" as const, label: "Online kart", onDoor: false, ...ys.online, estimatedCount: 0 });
+  if (ys.onDoor.count > 0)
+    out.push({ key: "cash" as const, label: "Kapıda", onDoor: true, ...ys.onDoor, estimatedCount: 0 });
+  return out;
+}
+
+export function yemeksepetiNet(ys: EndOfDayYemeksepeti | null | undefined) {
+  if (!ys || ys.orderCount === 0) return { available: false, bankNet: 0, onsiteNet: 0, total: 0, estimated: false };
+  return {
+    available: true,
+    bankNet: ys.online.paid - ys.fees,
+    onsiteNet: ys.onDoor.paid,
+    total: ys.net,
+    estimated: ys.estimatedCount > 0,
+  };
 }
 
 // Kendi siparişlerin net'i — Komuta'nın "Net (cebe giren)" tanımıyla aynı:

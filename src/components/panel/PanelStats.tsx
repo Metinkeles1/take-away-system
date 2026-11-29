@@ -62,7 +62,8 @@ function Tile({
 
 export function PanelStats({ s, cash, now }: { s: PanelSummary | null; cash: CourierCashState | null; now: number }) {
   const dash = "—";
-  const total = s ? s.own + s.trendyol : 0;
+  const ys = s?.yemeksepeti ?? 0;
+  const total = s ? s.own + s.trendyol + ys : 0;
   const diff = s ? total - s.yesterdaySoFar : 0;
   const avg = s?.avgDeliveryMin ?? null;
   const onTimePct = s && s.deliveredToday > 0 ? Math.round((s.onTimeCount / s.deliveredToday) * 100) : null;
@@ -94,12 +95,19 @@ export function PanelStats({ s, cash, now }: { s: PanelSummary | null; cash: Cou
         {/* Telefon / Trendyol payı */}
         {s && total > 0 && (
           <div className="mt-1.5 hidden items-center gap-2 md:flex">
-            <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-orange-500/80">
+            <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
               <div className="h-full bg-sky-500" style={{ width: `${(s.own / total) * 100}%` }} />
+              <div className="h-full bg-orange-500/80" style={{ width: `${(s.trendyol / total) * 100}%` }} />
+              <div className="h-full bg-red-500/80" style={{ width: `${(ys / total) * 100}%` }} />
             </div>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               <span className="text-sky-600 dark:text-sky-400">{s.own}</span> /{" "}
               <span className="text-orange-600 dark:text-orange-400">{s.trendyol}</span>
+              {ys > 0 && (
+                <>
+                  {" "}/ <span className="text-red-600 dark:text-red-400">{ys}</span>
+                </>
+              )}
             </span>
           </div>
         )}
@@ -151,12 +159,12 @@ export function PanelStats({ s, cash, now }: { s: PanelSummary | null; cash: Cou
 // ki gün başında tek dev çubuk çıkmasın.
 export function HourlyBars({ s, nowHour }: { s: PanelSummary | null; nowHour: number }) {
   const data = s?.hourly ?? [];
-  const active = data.filter((d) => d.own + d.trendyol > 0).map((d) => d.hour);
+  const active = data.filter((d) => d.own + d.trendyol + (d.yemeksepeti ?? 0) > 0).map((d) => d.hour);
   const from = active[0] ?? (nowHour < 6 ? 0 : Math.min(10, nowHour));
   const to = Math.min(23, Math.max(nowHour, active[active.length - 1] ?? 0, from + 7));
   const shown = data.filter((d) => d.hour >= from && d.hour <= to);
-  const max = Math.max(1, ...shown.map((d) => d.own + d.trendyol));
-  const peak = shown.reduce<(typeof shown)[number] | null>((p, d) => (!p || d.own + d.trendyol > p.own + p.trendyol ? d : p), null);
+  const max = Math.max(1, ...shown.map((d) => d.own + d.trendyol + (d.yemeksepeti ?? 0)));
+  const peak = shown.reduce<(typeof shown)[number] | null>((p, d) => (!p || d.own + d.trendyol + (d.yemeksepeti ?? 0) > p.own + p.trendyol + (p.yemeksepeti ?? 0) ? d : p), null);
   const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
   return (
@@ -172,18 +180,25 @@ export function HourlyBars({ s, nowHour }: { s: PanelSummary | null; nowHour: nu
             <span className="size-2 rounded-sm bg-orange-500" />
             Trendyol
           </span>
+          {data.some((d) => d.yemeksepeti > 0) && (
+            <span className="flex items-center gap-1">
+              <span className="size-2 rounded-sm bg-red-500" />
+              Yemeksepeti
+            </span>
+          )}
         </span>
       </div>
       <div className="flex min-h-0 flex-1 items-end gap-1 px-4 pb-1 pt-3">
         {shown.map((d) => {
-          const n = d.own + d.trendyol;
+          const n = d.own + d.trendyol + (d.yemeksepeti ?? 0);
           return (
-            <div key={d.hour} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-0.5" title={`${hh(d.hour)} · ${d.own} telefon, ${d.trendyol} Trendyol`}>
+            <div key={d.hour} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-0.5" title={`${hh(d.hour)} · ${d.own} telefon, ${d.trendyol} Trendyol, ${d.yemeksepeti ?? 0} Yemeksepeti`}>
               {n > 0 && <span className={cn("text-xs font-medium leading-none tabular-nums text-muted-foreground", d.hour === nowHour && "text-foreground")}>{n}</span>}
               <div
                 className={cn("flex w-full flex-col overflow-hidden rounded-t-sm", n > 0 && d.hour === nowHour && "opacity-70")}
                 style={{ height: `${(n / max) * 80}%` }}
               >
+                <div className="bg-red-500/85" style={{ flexGrow: d.yemeksepeti ?? 0 }} />
                 <div className="bg-orange-500/85" style={{ flexGrow: d.trendyol }} />
                 <div className="bg-sky-500/85" style={{ flexGrow: d.own }} />
               </div>
@@ -193,9 +208,9 @@ export function HourlyBars({ s, nowHour }: { s: PanelSummary | null; nowHour: nu
       </div>
       <div className="flex shrink-0 justify-between px-4 pb-2.5 text-xs tabular-nums text-muted-foreground">
         <span>{hh(from)}</span>
-        {peak && peak.own + peak.trendyol > 0 && (
+        {peak && peak.own + peak.trendyol + (peak.yemeksepeti ?? 0) > 0 && (
           <span>
-            En yoğun {hh(peak.hour)} · {peak.own + peak.trendyol} sipariş
+            En yoğun {hh(peak.hour)} · {peak.own + peak.trendyol + (peak.yemeksepeti ?? 0)} sipariş
           </span>
         )}
         <span>{hh(to)}</span>

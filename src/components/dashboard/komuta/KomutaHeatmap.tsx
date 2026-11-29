@@ -19,16 +19,19 @@ export function KomutaHeatmap({ hourly, isLoading }: Props) {
   const hasTy = hourly.some((h) => h.trendyol > 0);
   const maxOwn = Math.max(1, ...hourly.map((h) => h.own));
   const maxTy = Math.max(1, ...hourly.map((h) => h.trendyol));
+  const hasYs = hourly.some((h) => h.yemeksepeti > 0);
+  const maxYs = Math.max(1, ...hourly.map((h) => h.yemeksepeti));
   const cols = hourly.length;
-  const empty = !hasOwn && !hasTy;
+  const empty = !hasOwn && !hasTy && !hasYs;
+  const sum = (h: KomutaHourRow) => h.own + h.trendyol + (h.yemeksepeti ?? 0);
 
   // En yoğun saat (iki kanal toplamı) — dokunmatikte title görünmediği için özet satırı.
   const peak = hourly.reduce<KomutaHourRow | null>(
-    (best, h) => (!best || h.own + h.trendyol > best.own + best.trendyol ? h : best),
+    (best, h) => (!best || sum(h) > sum(best) ? h : best),
     null,
   );
-  const peakTotal = peak ? peak.own + peak.trendyol : 0;
-  const total = hourly.reduce((s, h) => s + h.own + h.trendyol, 0);
+  const peakTotal = peak ? sum(peak) : 0;
+  const total = hourly.reduce((s, h) => s + sum(h), 0);
   // Dar ekranda her saati yazmak üst üste biner → 3 saatte bir etiket.
   const step = cols > 12 ? 3 : cols > 8 ? 2 : 1;
 
@@ -91,6 +94,11 @@ export function KomutaHeatmap({ hourly, isLoading }: Props) {
                   <span className="size-2 rounded-sm bg-orange-500" /> Trendyol
                 </span>
               )}
+              {hasYs && (
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-sm bg-red-500" /> Yemeksepeti
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -127,6 +135,14 @@ export function KomutaHeatmap({ hourly, isLoading }: Props) {
                 pick: (h) => h.trendyol,
                 max: maxTy,
                 rgb: "249,115,22",
+              })}
+            {hasYs &&
+              renderStrip({
+                label: "Yemeksepeti",
+                color: "text-red-600 dark:text-red-400",
+                pick: (h) => h.yemeksepeti,
+                max: maxYs,
+                rgb: "220,38,38",
               })}
             {/* Saat ekseni — mobilde seyreltilir */}
             <div className="flex items-center gap-2">

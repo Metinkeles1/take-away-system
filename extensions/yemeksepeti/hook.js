@@ -25,7 +25,9 @@
   // Panelin Yemeksepeti sunucusuna eklediği başlıklar (giriş anahtarı dahil)
   // SADECE bu sekmenin hafızasında tutulur — hiçbir yere gönderilmez/yazılmaz.
   // Sunucumuza yalnız başlık ADLARI raporlanır (teşhis için).
-  const PARTNER_API = /restaurant-partners\.com/i;
+  // v0.8: geçmiş/detay sorgusunun (portal.restaurant graphql) başlıkları da —
+  // hakedişi panelin oturumuyla kendimiz çekebilmek için.
+  const PARTNER_API = /(restaurant-partners\.com|portal\.restaurant)/i;
   const SKIP_HEADER = /^(content-type|content-length|accept|accept-language)$/i;
   // Sunucu (host) başına ayrı tutulur: başka bir restaurant-partners alt
   // alanına giden başlık, vendor-api'nin izin listesinde yoksa tarayıcı isteği
@@ -375,6 +377,235 @@
     runJob(job).then((result) => window.postMessage({ __ys_result__: true, reqId, result }, "*"));
   });
 
+  // ── Hakediş otomatik çekme (v0.8) ────────────────────────────────────────
+  // Panelin "geçmiş siparişler" (listOrders) ve "sipariş detayı" (order)
+  // sorgularının İÇERİĞİ öğrenilir (başlık değerleri değil) ve eklentinin
+  // deposunda saklanır. Sonra ~10 dk'da bir: liste (tarihler bugüne kaydırılır)
+  // + sunucunun "hesabı eksik" dediği siparişlerin detayı, panelin oturumuyla
+  // çekilir. Yanıtlar normal yakalama yolundan sunucuya gider. Yalnız okuma.
+  const GQL_URL = /^https:\/\/[a-z0-9.-]+\.portal\.restaurant\/graphql/i;
+  let gqlTpl = { list: null, detail: null }; // { url, body, at, orderId? }
+  const dig = (o, ...path) => path.reduce((c, k) => (c && typeof c === "object" ? c[k] : undefined), o);
+
+  function learnGql(url, method, reqBody, resText) {
+    try {
+      if (method !== "POST" || !GQL_URL.test(String(url)) || typeof reqBody !== "string") return;
+      if (reqBody.length > 20_000 || SECRET_BODY.test(reqBody)) return;
+      let json;
+      try {
+        json = JSON.parse(resText);
+      } catch {
+        return;
+      }
+      const u = String(url).split("#")[0];
+      let kind = null;
+      let orderId;
+      if (Array.isArray(dig(json, "data", "orders", "listOrders", "orders"))) kind = "list";
+      else {
+        orderId = dig(json, "data", "orders", "order", "order", "orderId");
+        if (typeof orderId === "string" && reqBody.includes(orderId)) kind = "detail";
+      }
+      if (!kind) return;
+      const tpl = { url: u, body: reqBody, at: Date.now(), ...(orderId ? { orderId } : {}) };
+      const prev = gqlTpl[kind];
+      gqlTpl = { ...gqlTpl, [kind]: tpl };
+      if (!prev || prev.body !== tpl.body || prev.url !== tpl.url) {
+        window.postMessage({ __ys_gql_tpl__: true, kind, tpl }, "*");
+      }
+    } catch {
+      /* yoksay */
+    }
+  }
+
+  // Öğrenilen liste sorgusundaki tarihleri "öğrenildiği andan bu yana geçen
+  // süre" kadar ileri kaydırır → panel "bugün"ü sorduysa yine bugünü sorar.
+  const ISO_RE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+  function shiftDates(v, delta) {
+    if (Array.isArray(v)) return v.map((x) => shiftDates(x, delta));
+    if (v && typeof v === "object") {
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = shiftDates(v[k], delta);
+      return out;
+    }
+    if (typeof v === "string" && ISO_RE.test(v)) {
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) return v;
+      const n = new Date(d.getTime() + delta);
+      if (v.length === 10) return n.toISOString().slice(0, 10);
+      // Orijinal biçimi koru (Z / +03:00 / milisaniye).
+      const iso = n.toISOString();
+      if (/Z$/.test(v)) return /\.\d+Z$/.test(v) ? iso : iso.replace(/\.\d+Z$/, "Z");
+      const off = v.match(/([+-]\d{2}):?(\d{2})$/);
+      if (off) {
+        const mins = (off[1].startsWith("-") ? -1 : 1) * (Math.abs(parseInt(off[1], 10)) * 60 + parseInt(off[2], 10));
+        const local = new Date(n.getTime() + mins * 60_000).toISOString().replace(/Z$/, "");
+        return (/\.\d+/.test(v) ? local : local.replace(/\.\d+$/, "")) + v.slice(-off[0].length);
+      }
+      return iso.replace(/Z$/, "");
+    }
+    if (typeof v === "number" && v > 1.5e12 && v < 4e12) return v + delta; // ms zaman damgası
+    if (typeof v === "number" && v > 1.5e9 && v < 4e9) return Math.round(v + delta / 1000); // sn
+    return v;
+  }
+  // Gün sınırları kaymasın: tam gün kadar kaydır.
+  const DAY = 24 * 60 * 60 * 1000;
+  function listBody(tpl) {
+    const days = Math.floor((Date.now() - tpl.at) / DAY);
+    if (days <= 0) return tpl.body;
+    try {
+      return JSON.stringify(shiftDates(JSON.parse(tpl.body), days * DAY));
+    } catch {
+      return tpl.body;
+    }
+  }
+
+  // Sorgunun başlıkları: önce graphql sunucusu için görülenler; yoksa canlı
+  // siparişlerdeki (vendor-api) giriş anahtarı denenir.
+  function gqlHeaders(url) {
+    const own = headersFor(url);
+    const out = { "content-type": "application/json" };
+    if (!own.authorization) {
+      for (const h of Object.keys(headersByHost)) {
+        const a = headersByHost[h].authorization;
+        if (a) {
+          out.authorization = a;
+          break;
+        }
+      }
+    }
+    return { ...out, ...own, "content-type": "application/json" };
+  }
+
+  function bgGql(req) {
+    return new Promise((resolve) => {
+      const reqId = `gql-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const onMsg = (ev) => {
+        if (ev.source !== window || ev.data?.__ys_bggql_result__ !== true || ev.data.reqId !== reqId) return;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(t);
+        resolve(ev.data.result || { error: "boş yanıt" });
+      };
+      const t = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        resolve({ error: "arka plan yanıt vermedi" });
+      }, 20_000);
+      window.addEventListener("message", onMsg);
+      window.postMessage({ __ys_bggql__: true, reqId, req }, "*");
+    });
+  }
+
+  // Sorguyu gönderir: önce sayfadan (panelin kendi isteği gibi), olmazsa
+  // eklentinin arka planından. Başarılı yanıt yakalama yoluna verilir.
+  let gqlVia = null; // tutan yol hatırlanır
+  async function runGql(url, body) {
+    const headers = gqlHeaders(url);
+    const tries = gqlVia ? [gqlVia] : ["page-omit", "page-include", "background"];
+    let lastErr = "";
+    for (const via of tries) {
+      try {
+        let status;
+        let text;
+        if (via === "background") {
+          const r = await bgGql({ url, headers, body, panelOrigin: location.origin });
+          if (r.error) throw new Error(r.error);
+          status = r.status;
+          text = r.text ?? "";
+        } else {
+          const res = await origFetch(url, {
+            method: "POST",
+            headers,
+            body,
+            credentials: via === "page-include" ? "include" : "omit",
+          });
+          status = res.status;
+          text = await res.text().catch(() => "");
+        }
+        if (status >= 200 && status < 300 && looksJson(text) && !/"errors"\s*:\s*\[\s*\{/.test(text.slice(0, 500))) {
+          gqlVia = via;
+          emit("fetch", url, "POST", status, text);
+          return { ok: true, status, text };
+        }
+        lastErr = `${via}: HTTP ${status} ${text.slice(0, 160)}`;
+        if (status === 401 || status === 403) continue;
+      } catch (err) {
+        lastErr = `${via}: ${String(err?.message || err).slice(0, 160)}`;
+      }
+    }
+    gqlVia = null;
+    return { ok: false, error: lastErr };
+  }
+
+  function askBridge(type, payload) {
+    return new Promise((resolve) => {
+      const reqId = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const onMsg = (ev) => {
+        if (ev.source !== window || ev.data?.__ys_reply__ !== true || ev.data.reqId !== reqId) return;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(t);
+        resolve(ev.data.data);
+      };
+      const t = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        resolve(null);
+      }, 20_000);
+      window.addEventListener("message", onMsg);
+      window.postMessage({ __ys_ask__: true, type, reqId, payload }, "*");
+    });
+  }
+
+  let syncing = false;
+  async function billingSync() {
+    if (syncing || window !== window.top || !/(^|\.)yemeksepeti\.com$/.test(location.hostname)) return;
+    syncing = true;
+    if (!gqlTpl.list || !gqlTpl.detail) mergeStored(await askBridge("templates"));
+    const report = { learned: { list: !!gqlTpl.list, detail: !!gqlTpl.detail } };
+    try {
+      if (gqlTpl.list) {
+        const r = await runGql(gqlTpl.list.url, listBody(gqlTpl.list));
+        report.list = r.ok ? { status: r.status } : { error: r.error };
+      }
+      const jobs = await askBridge("billing-jobs");
+      const ids = Array.isArray(jobs?.orderIds) ? jobs.orderIds.filter((x) => typeof x === "string") : [];
+      if (ids.length && gqlTpl.detail?.orderId) {
+        let ok = 0;
+        let failed = 0;
+        let error;
+        for (const id of ids.slice(0, 10)) {
+          const body = gqlTpl.detail.body.split(gqlTpl.detail.orderId).join(id);
+          const r = await runGql(gqlTpl.detail.url, body);
+          if (r.ok && r.text.includes(id)) ok++;
+          else {
+            failed++;
+            error = r.error || "yanıtta sipariş yok";
+          }
+          await sleep(1200);
+        }
+        report.details = { ok, failed, error };
+      } else if (ids.length) {
+        report.details = { ok: 0, failed: 0, error: "detay sorgusu henüz öğrenilmedi (panelde bir siparişin detayını bir kez açın)" };
+      }
+      askBridge("billing-report", report);
+    } catch {
+      /* yoksay */
+    } finally {
+      syncing = false;
+    }
+  }
+
+  // Daha önce (başka oturumda) öğrenilenler eklentinin deposundan.
+  function mergeStored(t) {
+    if (!t || typeof t !== "object") return;
+    // Bu sekmede daha yenisi öğrenildiyse onu koru.
+    gqlTpl = {
+      list: gqlTpl.list || (t.list && GQL_URL.test(t.list.url) ? t.list : null),
+      detail: gqlTpl.detail || (t.detail && GQL_URL.test(t.detail.url) && t.detail.orderId ? t.detail : null),
+    };
+  }
+  if (window === window.top) {
+    setTimeout(billingSync, 90_000);
+    setInterval(billingSync, 10 * 60 * 1000);
+  }
+
   function emit(kind, url, method, status, body) {
     if (!looksJson(body) || body.length > MAX_BODY) return;
     const u = String(url);
@@ -412,6 +643,7 @@
             .text()
             .then((t) => {
               emit("fetch", url, method, res.status, t);
+              learnGql(url, method, args[1]?.body ?? null, t);
               learn(url, method, args[1]?.body, res.status, t, headerNamesOf(args[1]?.headers ?? req?.headers));
             })
             .catch(() => {});
@@ -453,6 +685,7 @@
           else if (this.responseType === "json") body = JSON.stringify(this.response);
           else return;
           emit("xhr", this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", this.status, body);
+          learnGql(this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", reqBody, body);
           learn(this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", reqBody, this.status, body, this.__ys?.h);
         } catch {
           /* yoksay */

@@ -31,6 +31,7 @@ import { getTrendyolOrdersForList } from "@/actions/trendyolArchive";
 import { getYemeksepetiOrdersForList } from "@/actions/yemeksepetiCourier";
 import { getMigrosOrdersForList } from "@/actions/migrosCourier";
 import { TrendyolOrderSheet } from "@/components/dashboard/komuta/TrendyolOrderSheet";
+import { YemeksepetiOrderSheet } from "@/components/dashboard/komuta/YemeksepetiOrderSheet";
 
 // Trendyol listesi arka planda bu aralıkla tazelenir (arşiv kendi içinde en
 // fazla 1 dk bayat; yeni Trendyol siparişi listeye bu sürede düşer).
@@ -73,6 +74,7 @@ export default function OrdersPage() {
   // bu aralığı kapsayan dönemle yüklenir, süzme burada yapılır.
   const [dateRange, setDateRange] = useState<OrderDateRange | null>(null);
   const [tyOpen, setTyOpen] = useState<string | null>(null);
+  const [ysOpen, setYsOpen] = useState<string | null>(null);
 
   // Trendyol siparişleri (arşiv, salt okunur) — kendi sipariş deposuna
   // karıştırılmaz; dönem değişince ve periyodik olarak ayrıca çekilir.
@@ -350,10 +352,12 @@ export default function OrdersPage() {
           onResetFilter={handleResetFilter}
           onStatusChange={handleStatusChange}
           onOpenTrendyol={setTyOpen}
+          onOpenYemeksepeti={setYsOpen}
         />
       </div>
 
       <TrendyolOrderSheet orderNumber={tyOpen} onClose={() => setTyOpen(null)} />
+      <YemeksepetiOrderSheet orderId={ysOpen} onClose={() => setYsOpen(null)} />
     </main>
   );
 }

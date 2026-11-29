@@ -84,6 +84,7 @@ function Body({
   const totalSum = active.reduce((s, r) => s + r.total, 0);
   const ownCount = active.filter((r) => r.channel === "own").length;
   const tyCount = active.filter((r) => r.channel === "trendyol").length;
+  const ysCount = active.filter((r) => r.channel === "yemeksepeti").length;
   const [tyOrder, setTyOrder] = useState<string | null>(null);
 
   return (
@@ -94,7 +95,7 @@ function Body({
         <DialogDescription>
           {rows === null
             ? "Yükleniyor…"
-            : `${active.length} sipariş · ${formatCurrencyShort(totalSum)} ciro · Kendi ${ownCount} · Trendyol ${tyCount}`}
+            : `${active.length} sipariş · ${formatCurrencyShort(totalSum)} ciro · Kendi ${ownCount} · Trendyol ${tyCount}${ysCount ? ` · Yemeksepeti ${ysCount}` : ""}`}
         </DialogDescription>
       </DialogHeader>
 

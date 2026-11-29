@@ -29,7 +29,7 @@ interface Props {
 
 // İlk/son dolu noktanın bir öncesi/sonrası kalır — eğri sıfırdan başlayıp sıfıra iner.
 function trimEdges(data: SplitTrendPoint[]): SplitTrendPoint[] {
-  const filled = (d: SplitTrendPoint) => d.own + d.trendyol > 0;
+  const filled = (d: SplitTrendPoint) => d.own + d.trendyol + (d.yemeksepeti ?? 0) > 0;
   const first = data.findIndex(filled);
   if (first === -1) return data;
   let last = data.length - 1;
@@ -44,12 +44,14 @@ const compactTL = (v: number) =>
 const chartConfig = {
   own: { label: "Kendi", color: "#3b82f6" },
   trendyol: { label: "Trendyol", color: "#f97316" },
+  yemeksepeti: { label: "Yemeksepeti", color: "#dc2626" },
 } satisfies ChartConfig;
 
 export function KomutaTrendChart({ data: raw, title, description, isLoading, trimEmptyEdges }: Props) {
   const data = trimEmptyEdges ? trimEdges(raw) : raw;
   const hasTy = data.some((d) => d.trendyol > 0);
   const hasOwn = data.some((d) => d.own > 0);
+  const hasYs = data.some((d) => (d.yemeksepeti ?? 0) > 0);
 
   return (
     <Card className="h-full gap-3 shadow-xs">
@@ -69,6 +71,11 @@ export function KomutaTrendChart({ data: raw, title, description, isLoading, tri
               <span className="size-2.5 rounded-sm bg-orange-500" /> Trendyol
             </span>
           )}
+          {hasYs && (
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-red-500" /> Yemeksepeti
+            </span>
+          )}
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col px-2 sm:px-4">
@@ -85,6 +92,10 @@ export function KomutaTrendChart({ data: raw, title, description, isLoading, tri
                 <linearGradient id="komuta-ty" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--color-trendyol)" stopOpacity={0.22} />
                   <stop offset="100%" stopColor="var(--color-trendyol)" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="komuta-ys" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--color-yemeksepeti)" stopOpacity={0.22} />
+                  <stop offset="100%" stopColor="var(--color-yemeksepeti)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} strokeDasharray="3 4" strokeOpacity={0.5} />
@@ -110,6 +121,18 @@ export function KomutaTrendChart({ data: raw, title, description, isLoading, tri
                   stroke="var(--color-trendyol)"
                   strokeWidth={2}
                   fill="url(#komuta-ty)"
+                  dot={false}
+                  activeDot={{ r: 4 }}
+                />
+              )}
+              {hasYs && (
+                <Area
+                  dataKey="yemeksepeti"
+                  name="Yemeksepeti"
+                  type="monotone"
+                  stroke="var(--color-yemeksepeti)"
+                  strokeWidth={2}
+                  fill="url(#komuta-ys)"
                   dot={false}
                   activeDot={{ r: 4 }}
                 />

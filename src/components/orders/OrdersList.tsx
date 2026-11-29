@@ -19,6 +19,7 @@ interface OrdersListProps {
   onResetFilter: () => void;
   onStatusChange: (id: string, status: OrderStatus) => void;
   onOpenTrendyol?: (orderNumber: string) => void;
+  onOpenYemeksepeti?: (orderId: string) => void;
 }
 
 // OrderListCard cep boyu değişken (md+ farklı, ürün sayısına göre fark az)
@@ -37,6 +38,7 @@ function OrdersListImpl({
   onResetFilter,
   onStatusChange,
   onOpenTrendyol,
+  onOpenYemeksepeti,
 }: OrdersListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -149,6 +151,7 @@ function OrdersListImpl({
                 order={order}
                 onStatusChange={onStatusChange}
                 onOpenTrendyol={onOpenTrendyol}
+                onOpenYemeksepeti={onOpenYemeksepeti}
               />
             </div>
           );

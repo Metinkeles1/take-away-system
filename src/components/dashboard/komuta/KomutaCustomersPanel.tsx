@@ -45,18 +45,23 @@ export function KomutaCustomersPanel({
   const items: KomutaRankItem[] = customers.map((c) => ({
     id: rowId(c),
     label: c.name && c.name !== "—" ? c.name : c.phone ?? "Trendyol müşterisi",
-    primary: `${formatCurrencyShort(c.total)} · ${c.own.orders + c.trendyol.orders} sip`,
+    primary: `${formatCurrencyShort(c.total)} · ${c.own.orders + c.trendyol.orders + (c.yemeksepeti?.orders ?? 0)} sip`,
     ownShare: (c.own.revenue / maxTotal) * 100,
     tyShare: (c.trendyol.revenue / maxTotal) * 100,
+    ysShare: ((c.yemeksepeti?.revenue ?? 0) / maxTotal) * 100,
   }));
+  const showYsSeg = (seg?.onlyYemeksepeti ?? 0) > 0 || channel === "yemeksepeti";
 
   return (
     <div className="flex flex-col gap-4">
       {/* Kanal segmentleri */}
-      <StatStrip className="grid-cols-1 sm:grid-cols-3">
+      <StatStrip className={showYsSeg ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-1 sm:grid-cols-3"}>
         <StripStat label="Sadece Kendi" value={String(seg?.onlyOwn ?? 0)} sub="yalnız paket/manuel" dot="bg-blue-500" isLoading={data === null} />
         <StripStat label="Sadece Trendyol" value={String(seg?.onlyTrendyol ?? 0)} sub="yalnız Trendyol'dan" dot="bg-orange-500" isLoading={data === null} />
-        <StripStat label="Her iki kanal" value={String(seg?.both ?? 0)} sub="hem senden hem Trendyol'dan" dot="bg-violet-500" tone="violet" isLoading={data === null} />
+        {showYsSeg && (
+          <StripStat label="Sadece Yemeksepeti" value={String(seg?.onlyYemeksepeti ?? 0)} sub="yalnız Yemeksepeti'nden" dot="bg-red-500" isLoading={data === null} />
+        )}
+        <StripStat label="Birden fazla kanal" value={String(seg?.both ?? 0)} sub="aynı numara 2+ kanaldan" dot="bg-violet-500" tone="violet" isLoading={data === null} />
       </StatStrip>
 
       {cohorts}
@@ -66,7 +71,7 @@ export function KomutaCustomersPanel({
         items={items}
         isLoading={data === null}
         emptyText="Bu dönemde müşteri verisi yok."
-        hint="Satıra tıkla → kendi/Trendyol kırılımı + sipariş geçmişi"
+        hint="Satıra tıkla → kanal kırılımı + sipariş geçmişi"
         showLegend={showLegend}
         onItemClick={(id) => {
           const c = customers.find((x) => rowId(x) === id);

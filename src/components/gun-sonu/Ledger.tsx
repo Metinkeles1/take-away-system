@@ -21,6 +21,8 @@ import {
   orderParts,
   scopeFromKey,
   trendyolNet,
+  yemeksepetiMethods,
+  yemeksepetiNet,
   type LedgerScope,
   type OrderFilter,
 } from "./meta";
@@ -182,7 +184,7 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
         </span>
         <div className="mt-2 flex flex-col gap-0.5 rounded-lg bg-muted/50 px-3 py-2 sm:grid sm:grid-cols-3 sm:gap-2 sm:bg-transparent sm:p-0">
           <Stat label="Ciro" hint="Müşterilerin ödediği" value={cuts.revenue} />
-          <Stat label="Trendyol kesintisi" hint="Komisyon" value={-cuts.commission} />
+          <Stat label="Platform kesintisi" hint="Trendyol + Yemeksepeti komisyon ve ücretleri" value={-cuts.commission} />
           <Stat label="Yemek k. kesintisi" hint="Sağlayıcı %10" value={-cuts.mealCut} />
         </div>
       </div>
@@ -207,6 +209,8 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
         active={selected === "ty-receipt"}
         onShowOrders={() => select(scopeFromKey("ty-receipt"))}
       />
+
+      <YemeksepetiCard report={report} />
 
       <AccountsCard
         accounts={accounts}
@@ -329,7 +333,7 @@ function dayCuts(report: EndOfDayReport) {
   const all = addBreak(addBreak(t.card, t.ticket), t.door);
   return {
     revenue: report.totalRevenue,
-    commission: all.commission,
+    commission: all.commission + (report.yemeksepeti?.fees ?? 0),
     mealCut: all.providerCut + ownNet(report).mealCut,
   };
 }
@@ -372,15 +376,6 @@ function Steps({ steps, className }: { steps: Step[]; className?: string }) {
       ))}
     </div>
   );
-}
-
-// Ödenen → kesintiler → net adımları; sıfır kesintiler gösterilmez.
-function breakSteps(b: CatBreak, paidLabel: string, netLabel: string, cutLabel = "Yemek kartı kesintisi (%10)"): Step[] {
-  const steps: Step[] = [{ label: paidLabel, amount: b.paid }];
-  if (b.commission > EPSILON) steps.push({ label: "Trendyol komisyonu", amount: -b.commission });
-  if (b.providerCut > EPSILON) steps.push({ label: cutLabel, amount: -b.providerCut });
-  steps.push({ label: netLabel, amount: b.net, total: true });
-  return steps;
 }
 
 // Gün sonu toplu nakit fiş — yalnız Trendyol ONLINE kredi kartı siparişleri.
@@ -587,34 +582,110 @@ function buildRows(report: EndOfDayReport, orders: EndOfDayOrder[]): Row[] {
   const discountNote = (d: number) =>
     d > EPSILON ? `Kampanya indirimi ${formatCurrency(d)} müşterinin ödediğinden zaten düşülü.` : undefined;
 
-  if (ty.bankNet > EPSILON)
+  // Trendyol — Yemeksepeti ile aynı kural: kapıda siparişlerin komisyonu kasadan
+  // değil, Trendyol'un yatıracağından düşülür. "kapıda" satırı kasadaki paranın
+  // tamamı; komisyonun hepsi "bankaya" satırında. Toplam (eline geçen net) aynı.
+  const hasDoor = tb.door.count > 0 || ty.onsiteNet > EPSILON;
+  if (ty.available && (ty.onlineNet > EPSILON || ty.doorCommission > EPSILON)) {
+    const steps: Step[] | undefined = tb.hasEarnings
+      ? [
+          { label: "Online ödenen", amount: bank.paid },
+          ...(bank.commission > EPSILON ? [{ label: "Online siparişlerin komisyonu", amount: -bank.commission }] : []),
+          ...(bank.providerCut > EPSILON ? [{ label: "Yemek kartı kesintisi (%10)", amount: -bank.providerCut }] : []),
+          ...(ty.doorCommission > EPSILON
+            ? [{ label: "Kapıda siparişlerin komisyonu", amount: -ty.doorCommission }]
+            : []),
+          { label: "Bankaya yatacak", amount: ty.bankNet, total: true },
+        ]
+      : undefined;
     rows.push({
       key: "ty-bank",
-      label: "Trendyol · bankaya",
+      label: "Trendyol · bankaya yatacak",
       count: tyCount("online") || bank.count,
       amount: ty.bankNet,
       color: "#f97316",
       icon: Landmark,
       scope: scopeFromKey("ty-bank"),
-      steps: tb.hasEarnings ? breakSteps(bank, "Müşterilerin ödediği", "Bankaya yatacak") : undefined,
+      steps,
       subs: tySubs(orders, false),
       subNote: discountNote(bank.discount),
     });
-  if (ty.onsiteNet > EPSILON)
+  }
+  if (hasDoor && ty.onsiteNet > EPSILON)
     rows.push({
       key: "ty-door",
-      label: "Trendyol · kapıda",
+      label: "Trendyol · kapıda (kasada)",
       count: tyCount("onsite") || tb.door.count,
       amount: ty.onsiteNet,
       color: "#c2410c",
       icon: Hand,
       scope: scopeFromKey("ty-door"),
       steps: tb.hasEarnings
-        ? breakSteps(tb.door, "Kapıda alınan", "Sana kalan net", "Kodla yemek kartı kesintisi (%10)")
+        ? [
+            { label: "Kapıda alınan", amount: ty.doorPaid },
+            ...(tb.door.providerCut > EPSILON
+              ? [{ label: "Kodla yemek kartı kesintisi (%10)", amount: -tb.door.providerCut }]
+              : []),
+            { label: "Kasada olmalı", amount: ty.onsiteNet, total: true },
+            { label: "Bu siparişlerin komisyonu (bankaya yatacaktan düşüldü)", amount: -ty.doorCommission },
+            { label: "Kapıda siparişlerden net kazanç", amount: ty.doorNet, total: true },
+          ]
         : undefined,
       subs: tySubs(orders, true),
-      subNote: discountNote(tb.door.discount),
+      subNote: [
+        "Komisyon kasadan çıkmaz; Trendyol yatıracağından düşer.",
+        discountNote(tb.door.discount),
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
+
+  // Yemeksepeti — para nerede: hesaba yatacak (bankaya) ile kasada (kapıda)
+  // ayrı satır. Kapıda siparişlerin kesintisi Yemeksepeti'nin ödemesinden
+  // düşülür → kesintinin tamamı "bankaya" satırında; kapıda satırı kasadaki
+  // paranın TAMAMI (kasa sayımı bununla tutmalı). İki satırın toplamı = net kazanç.
+  const ys = report.yemeksepeti;
+  const ysn = yemeksepetiNet(ys);
+  if (ys && ysn.available) {
+    const est = ys.estimatedCount > 0 ? " (tahmini dahil)" : "";
+    const bankSteps: Step[] = [
+      { label: "Online ödenen", amount: ys.online.paid },
+      { label: `Online siparişlerin kesintisi${est}`, amount: -ys.online.fees },
+    ];
+    if (ys.onDoor.count > 0)
+      bankSteps.push({ label: `Kapıda siparişlerin kesintisi${est}`, amount: -ys.onDoor.fees });
+    bankSteps.push({ label: "Hesabına yatacak", amount: ysn.bankNet, total: true });
+    if (ys.online.count > 0 || ys.fees > EPSILON)
+      rows.push({
+        key: "ys-bank",
+        label: "Yemeksepeti · hesaba yatacak",
+        count: ys.online.count,
+        amount: ysn.bankNet,
+        color: "#dc2626",
+        icon: Landmark,
+        scope: scopeFromKey("ys-bank"),
+        steps: bankSteps,
+        subs: ysSubs(ys, "online"),
+      });
+    if (ys.onDoor.count > 0)
+      rows.push({
+        key: "ys-door",
+        label: "Yemeksepeti · kapıda (kasada)",
+        count: ys.onDoor.count,
+        amount: ysn.onsiteNet,
+        color: "#991b1b",
+        icon: Hand,
+        scope: scopeFromKey("ys-door"),
+        steps: [
+          { label: "Kapıda alınan · kasada olmalı", amount: ys.onDoor.paid },
+          { label: `Bu siparişlerin kesintisi${est}`, amount: -ys.onDoor.fees },
+          { label: "Kapıda siparişlerden net kazanç", amount: ys.onDoor.net, total: true },
+        ],
+        subs: ysSubs(ys, "onsite"),
+        subNote:
+          "Kesinti kasadan çıkmaz; Yemeksepeti hesaba yatıracağından düşer. Kasa sayımında kapıda alınanın tamamı olmalı.",
+      });
+  }
 
   const local = [...report.localPaymentBreakdown]
     .filter((r) => r.amount > EPSILON)
@@ -693,6 +764,172 @@ function tySubs(orders: EndOfDayOrder[], onDoor: boolean): SubLine[] {
     map.set(label, sub);
   }
   return [...map.values()].sort((a, b) => b.amount - a.amount);
+}
+
+function ysSubs(ys: NonNullable<EndOfDayReport["yemeksepeti"]>, group: "online" | "onsite"): SubLine[] {
+  return ys.lines
+    .filter((l) => l.group === group)
+    .map((l) => ({ label: l.label, count: l.count, amount: l.gross }));
+}
+
+// Yemeksepeti kesinti dökümü: müşterilerin ödediği → komisyon / joker / KDV →
+// eline kalan. Kesinleşmemiş siparişlerin kesintisi ayrı "tahmini" satırda.
+// Yemeksepeti kartı — iki ayrı soru, aynı sonuç:
+//   1) Ne kazandım? ödeme türü başına alınan − kesinti = net
+//   2) Para nerede? kasada (kapıda alınanın tamamı) + hesaba yatacak
+//      (online − TÜM kesintiler). 1 ve 2'nin toplamı birebir aynı olmalı.
+function YemeksepetiCard({ report }: { report: EndOfDayReport }) {
+  const [open, setOpen] = useState(true);
+  const ys = report.yemeksepeti;
+  const n = yemeksepetiNet(ys);
+  if (!ys || !n.available) return null;
+  const methods = yemeksepetiMethods(ys);
+  const earned = methods.reduce((s, m) => s + m.net, 0);
+  const placed = n.bankNet + n.onsiteNet;
+  const balanced = Math.abs(earned - placed) < 1;
+  const fmtSigned = (v: number) => (v < 0 ? `−${formatCurrency(-v)}` : formatCurrency(v));
+
+  const breakdown: Step[] = [];
+  if (ys.commission > EPSILON) breakdown.push({ label: "Komisyon", amount: -ys.commission });
+  if (ys.joker > EPSILON) breakdown.push({ label: "Joker ücreti", amount: -ys.joker });
+  if (ys.tax > EPSILON) breakdown.push({ label: "KDV (kesintilerin)", amount: -ys.tax });
+  if (ys.otherFees > EPSILON) breakdown.push({ label: "Joker, KDV ve diğer (döküm bekleniyor)", amount: -ys.otherFees });
+  if (ys.otherFees < -EPSILON) breakdown.push({ label: "Yemeksepeti'nin ödediği pay", amount: -ys.otherFees });
+  if (ys.estimatedFees > EPSILON)
+    breakdown.push({ label: `Tahmini kesinti · ${ys.estimatedCount} sipariş`, amount: -ys.estimatedFees });
+  breakdown.push({ label: "Toplam kesinti", amount: -ys.fees, total: true });
+
+  return (
+    <div className="mx-4 mt-3 rounded-lg border border-red-200 bg-red-50/60 dark:border-red-900 dark:bg-red-950/30">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left"
+      >
+        <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white">
+          Y
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm leading-tight font-medium">Yemeksepeti hesabına yatıracak</span>
+          <span className="text-xs text-muted-foreground">
+            online − tüm kesintiler · net kazanç {n.estimated && "~"}
+            {formatCurrency(earned)}
+          </span>
+        </span>
+        <span className="text-base font-bold whitespace-nowrap tabular-nums sm:text-lg">
+          {n.estimated && "~"}
+          {fmtSigned(n.bankNet)}
+        </span>
+        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-3 border-t border-red-200/70 px-3 pt-2 pb-3 dark:border-red-900/60">
+          {/* 1) Ne kazandım */}
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              Ne kazandım · ödeme türüne göre
+            </span>
+            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-2 gap-y-0.5 text-xs tabular-nums">
+              <span className="text-muted-foreground">Tür</span>
+              <span className="text-right text-muted-foreground">Alınan</span>
+              <span className="text-right text-muted-foreground">Kesinti</span>
+              <span className="text-right text-muted-foreground">Net</span>
+              {methods.map((m) => (
+                <div key={m.key} className="contents">
+                  <span className="min-w-0 truncate">
+                    {m.label} <span className="text-muted-foreground">· {m.count}</span>
+                  </span>
+                  <span className="text-right">{formatCurrency(m.paid)}</span>
+                  <span className="text-right text-rose-600 dark:text-rose-400">
+                    {m.estimatedCount > 0 && "~"}−{formatCurrency(m.fees)}
+                  </span>
+                  <span className="text-right font-medium">{formatCurrency(m.net)}</span>
+                </div>
+              ))}
+              <span className="mt-0.5 border-t pt-1 font-semibold">Toplam</span>
+              <span className="mt-0.5 border-t pt-1 text-right font-semibold">{formatCurrency(ys.customerPaid)}</span>
+              <span className="mt-0.5 border-t pt-1 text-right font-semibold text-rose-600 dark:text-rose-400">
+                −{formatCurrency(ys.fees)}
+              </span>
+              <span className="mt-0.5 border-t pt-1 text-right font-semibold">{formatCurrency(earned)}</span>
+            </div>
+          </div>
+
+          {/* Kesinti kalemleri */}
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+              Kesinti kalemleri
+            </span>
+            <Steps steps={breakdown} />
+          </div>
+
+          {/* 2) Para nerede */}
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Para nerede</span>
+            <div className="flex flex-col gap-0.5 text-xs">
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <span>Online ödenen (Yemeksepeti&apos;de)</span>
+                <span className="whitespace-nowrap tabular-nums">{formatCurrency(ys.online.paid)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <span>Tüm siparişlerin kesintisi (kapıda dahil)</span>
+                <span className="whitespace-nowrap tabular-nums text-rose-600 dark:text-rose-400">
+                  −{formatCurrency(ys.fees)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 rounded bg-red-100/70 px-1.5 py-1 font-bold dark:bg-red-950/60">
+                <span>= Hesabına yatacak</span>
+                <span className="whitespace-nowrap tabular-nums">
+                  {n.estimated && "~"}
+                  {fmtSigned(n.bankNet)}
+                </span>
+              </div>
+              {ys.onDoor.count > 0 && (
+                <div className="flex justify-between gap-3">
+                  <span>+ Kasada · kapıda alınanın tamamı</span>
+                  <span className="whitespace-nowrap tabular-nums">{formatCurrency(n.onsiteNet)}</span>
+                </div>
+              )}
+              <div
+                className={cn(
+                  "mt-0.5 flex justify-between gap-3 border-t pt-1 font-semibold",
+                  !balanced && "text-rose-600 dark:text-rose-400",
+                )}
+              >
+                <span>{balanced ? "✓ Toplam = net kazanç" : "⚠ Toplam net kazançla tutmuyor"}</span>
+                <span className="whitespace-nowrap tabular-nums">{formatCurrency(placed)}</span>
+              </div>
+            </div>
+          </div>
+
+          {ys.onDoor.count > 0 && (
+            <p className="rounded-md bg-amber-100/70 px-2 py-1.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+              Kapıda siparişlerin kesintisi ({formatCurrency(ys.onDoor.fees)}) kasadan çıkmaz; Yemeksepeti hesaba
+              yatıracağından düşer. Kasada {formatCurrency(n.onsiteNet)} olmalı.
+            </p>
+          )}
+          {n.bankNet < -EPSILON && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">
+              Kesinti online ödemelerden fazla: Yemeksepeti aradaki {formatCurrency(-n.bankNet)} tutarı senden
+              alacak (sonraki ödemeden düşer).
+            </p>
+          )}
+          {ys.vendorDiscount > EPSILON && (
+            <p className="text-xs text-muted-foreground">
+              Senin karşıladığın indirim {formatCurrency(ys.vendorDiscount)} müşterinin ödediğinden zaten düşülü.
+            </p>
+          )}
+          {ys.estimatedCount > 0 && (
+            <p className="text-xs text-muted-foreground">
+              ~ {ys.estimatedCount} siparişin hesabını Yemeksepeti henüz kesinleştirmedi (genelde teslimden birkaç saat
+              sonra); kesinti tahmini. Kesinleşince gerçek rakam kendiliğinden yazılır.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // Kurumsal fişler açık hesaptır: o gün kasaya girmez → "eline geçen net"e

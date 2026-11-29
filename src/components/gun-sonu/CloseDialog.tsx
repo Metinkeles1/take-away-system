@@ -41,6 +41,20 @@ interface Props {
 export function CloseDialog({ open, onOpenChange, report, closed, busy, count, onCountChange, onConfirm }: Props) {
   const localPayments: Record<string, number> = {};
   for (const r of report.localPaymentBreakdown) localPayments[r.key] = r.amount;
+  // Yemeksepeti kapıda ödemeleri (nakit / kapıda kart) kasaya TAM tutarıyla girer;
+  // kesintisi Yemeksepeti'nin yatıracağından düşülür → kasa sayımı bunları bekler.
+  // Trendyol kapıda nakit / kart da aynı: kasaya tam tutarıyla girer.
+  const tyDoor = report.trendyol?.available ? report.trendyol.doorPaid : undefined;
+  if (tyDoor) {
+    localPayments.cash = (localPayments.cash ?? 0) + tyDoor.cash;
+    localPayments.card = (localPayments.card ?? 0) + tyDoor.card;
+  }
+  const ysDoor: Record<string, number> = {};
+  for (const m of report.yemeksepeti?.methods ?? []) {
+    if (!m.onDoor) continue;
+    ysDoor[m.key] = (ysDoor[m.key] ?? 0) + m.paid;
+    localPayments[m.key] = (localPayments[m.key] ?? 0) + m.paid;
+  }
   const c = countedValues(count);
 
   return (
@@ -72,6 +86,8 @@ export function CloseDialog({ open, onOpenChange, report, closed, busy, count, o
                 onIbanChange={(v) => onCountChange({ ...count, iban: v })}
                 onTicketChange={(v) => onCountChange({ ...count, ticket: v })}
                 localPayments={localPayments}
+                ysDoor={ysDoor}
+                tyDoor={tyDoor}
                 closed={closed}
                 disabled={busy}
                 onRemove={() => onCountChange({ ...count, show: false })}

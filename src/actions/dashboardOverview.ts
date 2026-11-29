@@ -16,6 +16,7 @@ import {
 } from "@/lib/orders/paymentSplit";
 import { istanbulDayStart } from "@/lib/datetime";
 import { estimateOrderNet } from "@/lib/commission";
+import { ysDistrict, ysFeeRatio, ysLines, ysMoney, ysOrdersBetween } from "@/lib/yemeksepeti/money";
 import { type RegionPin } from "@/actions/trendyolRegions";
 import {
   periodWindows,
@@ -82,9 +83,62 @@ export interface DashboardOverview {
   payments: { key: PaymentKey; label: string; amount: number }[];
 }
 
+// Yemeksepeti siparişleri Order koleksiyonunda değil (eklentinin deposu
+// YemeksepetiOrder). Komuta/dashboard'da aynı satır şekline çevrilir; net
+// Yemeksepeti'nin kendi hakedişidir (kesinleşmemişse tahmini).
+export interface YsOverviewRow {
+  id: string;
+  orderNumber: number;
+  orderCode: string;
+  status: string;
+  total: number;
+  source: "yemeksepeti";
+  createdAt: Date;
+  payment: PaymentInfo;
+  items: { quantity: number; totalPrice: number; product: { name: string } }[];
+  customer: { name: string; district?: string; phone?: string };
+  ysNet: number;
+  ysEstimated: boolean;
+}
+
+function wantsYs(source: OrderSource | "all"): boolean {
+  return source === "all" || source === "yemeksepeti";
+}
+
+export async function ysOverviewRows(start: number, end: number): Promise<YsOverviewRow[]> {
+  try {
+    const [docs, ratio] = await Promise.all([ysOrdersBetween(new Date(start), new Date(end)), ysFeeRatio()]);
+    return docs.map((d) => {
+      const m = ysMoney(d, ratio);
+      const delivered = d.deliveredAt || d.status === "PICKED_UP" || d.status === "DELIVERED";
+      return {
+        id: `ysarch-${d.orderId}`,
+        orderNumber: Number(d.shortCode) || 0,
+        orderCode: d.shortCode || d.orderId.split("-").pop() || d.orderId,
+        status: m.cancelled ? "cancelled" : delivered ? "delivered" : "preparing",
+        total: m.paid,
+        source: "yemeksepeti" as const,
+        createdAt: d.placedAt ? new Date(d.placedAt) : new Date(start),
+        payment: { method: m.method } as PaymentInfo,
+        items: ysLines(d).map((l) => ({ quantity: l.qty, totalPrice: l.amount, product: { name: l.name } })),
+        customer: {
+          name: d.customerName?.trim() || "Yemeksepeti müşterisi",
+          district: ysDistrict(d) ?? undefined,
+          phone: d.customerPhone ?? undefined,
+        },
+        ysNet: m.net,
+        ysEstimated: !m.final,
+      };
+    });
+  } catch (err) {
+    console.warn("[overview yemeksepeti]", err);
+    return [];
+  }
+}
+
 // Bir sipariş kümesini OverviewMetric'e indirger (iptal hariç + net).
 function reduceMetric(
-  orders: { status: string; total: number; source?: OrderSource; mealShare: number }[],
+  orders: { status: string; total: number; source?: OrderSource; mealShare: number; ysNet?: number }[],
 ): OverviewMetric {
   let revenue = 0;
   let net = 0;
@@ -97,7 +151,7 @@ function reduceMetric(
     }
     orderCount++;
     revenue += o.total;
-    net += estimateOrderNet(o.total, o.source, o.mealShare);
+    net += o.ysNet ?? estimateOrderNet(o.total, o.source, o.mealShare);
   }
   return {
     revenue,
@@ -112,6 +166,8 @@ export async function getDashboardOverview(
   period: DashboardPeriod = "day",
   source: OrderSource | "all" = "all",
   dayOffset = 0,
+  // Komuta Yemeksepeti'yi ayrı kanal olarak kendisi çeker → "Kendi"ye katma.
+  opts: { excludeYs?: boolean } = {},
 ): Promise<DashboardOverview> {
   await connectDB();
 
@@ -120,7 +176,7 @@ export async function getDashboardOverview(
 
   // Mevcut dönem: ürün/kanal/ödeme/bölge detayı için zengin select.
   // Önceki dönem: sadece kıyas → hafif select.
-  const [curOrders, prevOrders] = await Promise.all([
+  const [curDb, prevDb, ysCur, ysPrev] = await Promise.all([
     OrderModel.find({
       ...sourceFilter,
       createdAt: { $gte: new Date(w.start), $lt: new Date(w.end) },
@@ -143,7 +199,11 @@ export async function getDashboardOverview(
     })
       .select({ status: 1, total: 1, source: 1, "payment.method": 1, "payment.split": 1 })
       .lean(),
+    wantsYs(source) && !opts.excludeYs ? ysOverviewRows(w.start, w.end) : Promise.resolve([]),
+    wantsYs(source) && !opts.excludeYs ? ysOverviewRows(w.prevStart, w.prevEnd) : Promise.resolve([]),
   ]);
+  const curOrders = [...curDb, ...ysCur] as unknown[];
+  const prevOrders = [...prevDb, ...ysPrev] as unknown[];
 
   // ─── Kıyas için metrikler ───────────────────────────────────
   const norm = (o: unknown) => {
@@ -152,12 +212,14 @@ export async function getDashboardOverview(
       total: number;
       source?: OrderSource;
       payment?: PaymentInfo;
+      ysNet?: number;
     };
     return {
       status: r.status,
       total: r.total,
       source: r.source,
       mealShare: mealCardShare(r.payment, r.total),
+      ysNet: r.ysNet,
     };
   };
 
@@ -301,6 +363,10 @@ export interface PeriodOrderRow {
   net: number;
   paymentLabel: string; // "Nakit" / "Yemek K. · Multinet" …
   status: string;
+  // Yemeksepeti satırı (id = "ysarch-<orderId>"): kısa no + hakediş tahmini mi.
+  source?: "yemeksepeti";
+  orderCode?: string;
+  netEstimated?: boolean;
 }
 
 export async function getPeriodOrders(
@@ -308,11 +374,17 @@ export async function getPeriodOrders(
   source: OrderSource | "all" = "all",
   dayOffset = 0,
   method?: PaymentKey, // verilirse sadece o ödeme yöntemi
+  opts: { excludeYs?: boolean } = {},
 ): Promise<PeriodOrderRow[]> {
   await connectDB();
 
   const w = periodWindows(period, dayOffset);
-  const orders = await OrderModel.find({
+  const ysP = wantsYs(source) && !opts.excludeYs
+    ? ysOverviewRows(w.start, w.end).then((rows) =>
+        rows.filter((r) => !method || r.payment.method === method),
+      )
+    : Promise.resolve([] as YsOverviewRow[]);
+  const dbOrders = await OrderModel.find({
     ...buildSourceFilter(source),
     createdAt: { $gte: new Date(w.start), $lt: new Date(w.end) },
     ...(method ? paymentMethodFilter(method) : {}),
@@ -333,6 +405,7 @@ export async function getPeriodOrders(
     .sort({ createdAt: -1 })
     .limit(300)
     .lean();
+  const orders = [...dbOrders, ...(await ysP)] as unknown[];
 
   return orders.map((raw) => {
     const o = raw as unknown as {
@@ -344,6 +417,9 @@ export async function getPeriodOrders(
       createdAt: Date | string;
       customer?: { name?: string; district?: string };
       payment?: PaymentInfo;
+      ysNet?: number;
+      ysEstimated?: boolean;
+      orderCode?: string;
     };
     const ms =
       o.createdAt instanceof Date ? o.createdAt.getTime() : new Date(o.createdAt).getTime();
@@ -363,6 +439,7 @@ export async function getPeriodOrders(
           ? METHOD_LABELS[method]
           : "—";
 
+    const isYs = o.source === "yemeksepeti" && o.ysNet != null;
     return {
       id: o.id,
       orderNumber: o.orderNumber,
@@ -371,11 +448,15 @@ export async function getPeriodOrders(
       time,
       createdAt: ms,
       total: o.total,
-      net: estimateOrderNet(o.total, o.source, mealCardShare(o.payment as PaymentInfo | undefined, o.total)),
-      paymentLabel,
+      net: isYs
+        ? o.ysNet!
+        : estimateOrderNet(o.total, o.source, mealCardShare(o.payment as PaymentInfo | undefined, o.total)),
+      paymentLabel: isYs ? `Yemeksepeti · ${paymentLabel}` : paymentLabel,
       status: o.status,
+      ...(isYs ? { source: "yemeksepeti" as const, orderCode: o.orderCode, netEstimated: o.ysEstimated } : {}),
     };
-  });
+  })
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 // ─── Sipariş pinleri (harita) ───────────────────────────────────────────────

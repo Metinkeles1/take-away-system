@@ -150,29 +150,35 @@ export function Sparkline({
   );
 }
 
-// Kendi/Trendyol pay çubuğu.
-export function ChannelSplitBar({ own, trendyol }: { own: number; trendyol: number }) {
-  const total = own + trendyol || 1;
+// Kendi/Trendyol/Yemeksepeti pay çubuğu.
+export function ChannelSplitBar({ own, trendyol, yemeksepeti = 0 }: { own: number; trendyol: number; yemeksepeti?: number }) {
+  const total = own + trendyol + yemeksepeti || 1;
   return (
     <div
       className="flex h-1.5 w-16 overflow-hidden rounded-full bg-muted"
-      title={`Kendi ${own} · Trendyol ${trendyol}`}
+      title={`Kendi ${own} · Trendyol ${trendyol}${yemeksepeti ? ` · Yemeksepeti ${yemeksepeti}` : ""}`}
     >
       <span className="h-full bg-blue-500" style={{ width: `${(own / total) * 100}%` }} />
       <span className="h-full bg-orange-500" style={{ width: `${(trendyol / total) * 100}%` }} />
+      <span className="h-full bg-red-500" style={{ width: `${(yemeksepeti / total) * 100}%` }} />
     </div>
   );
 }
 
-export function ChannelLegend() {
+export function ChannelLegend({ ys = true }: { ys?: boolean }) {
   return (
-    <div className="flex shrink-0 gap-3 text-xs text-muted-foreground">
+    <div className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-blue-500" /> Kendi
       </span>
       <span className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-orange-500" /> Trendyol
       </span>
+      {ys && (
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-red-500" /> Yemeksepeti
+        </span>
+      )}
     </div>
   );
 }

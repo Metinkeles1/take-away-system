@@ -101,6 +101,10 @@ export default function TrendyolGunSonuPage() {
   const e = stats?.earnings;
   const loading = isLoading && !stats;
   const withDoor = e ? e.totalBankNet + e.onDelivery.bankNet : 0;
+  // Kapıda siparişlerin komisyonu kasadan değil, Trendyol'un yatıracağından düşülür.
+  const doorCommission = e
+    ? Math.max((e.onDelivery.customerPaid ?? e.onDelivery.gross) - e.onDelivery.trendyolNet, 0)
+    : 0;
 
   // Marka kırılımı (online ticket vs kapıda kod), brüt'e göre sıralı.
   const onlineTickets = useMemo(
@@ -252,14 +256,20 @@ export default function TrendyolGunSonuPage() {
                   />
                   <BrandList items={onlineTickets} />
 
-                  {/* Toplam (kapıda hariç) */}
+                  {/* Toplam (kapıda hariç) — kapıda siparişlerin komisyonu düşülür */}
+                  {doorCommission > 0.5 && (
+                    <div className="mt-2 flex items-center justify-between border-t pt-2.5 text-sm">
+                      <span className="text-muted-foreground">Kapıda siparişlerin komisyonu</span>
+                      <span className="tabular-nums text-rose-600">−{formatCurrency(doorCommission)}</span>
+                    </div>
+                  )}
                   <div className="mt-2 flex items-center justify-between border-t pt-2.5">
                     <span className="text-sm font-semibold">
-                      Bankaya gelen{" "}
+                      Bankaya gelecek{" "}
                       <span className="font-normal text-muted-foreground">(kapıda hariç)</span>
                     </span>
                     <span className="text-lg font-bold tabular-nums text-emerald-700">
-                      {formatCurrency(e.totalBankNet)}
+                      {formatCurrency(e.totalBankNet - doorCommission)}
                     </span>
                   </div>
 
@@ -275,8 +285,8 @@ export default function TrendyolGunSonuPage() {
                       />
                       <BrandList items={doorTickets} />
                       <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
-                        Kapıda ödemeler işletme cironuzda ayrıca sayıldığı için
-                        bankaya gelen tutara dahil edilmez (mükerrer kayıt olmasın).
+                        Kapıda alınan para kasada tam tutarıyla sayılır; komisyonu
+                        kasadan değil, yukarıda bankaya gelecekten düşülür.
                         Kapıda dahil toplam:{" "}
                         <span className="font-medium tabular-nums">
                           {formatCurrency(withDoor)}

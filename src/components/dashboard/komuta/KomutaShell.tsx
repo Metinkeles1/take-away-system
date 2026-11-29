@@ -41,6 +41,7 @@ const CHANNELS: { id: KomutaChannel; label: string; dot?: string; param: string 
   { id: "all", label: "Hepsi", param: "hepsi" },
   { id: "manual", label: "Kendi", dot: "bg-blue-500", param: "kendi" },
   { id: "trendyol", label: "Trendyol", dot: "bg-orange-500", param: "trendyol" },
+  { id: "yemeksepeti", label: "Yemeksepeti", dot: "bg-red-500", param: "yemeksepeti" },
 ];
 
 const PERIODS: { id: DashboardPeriod; label: string; param: string }[] = [

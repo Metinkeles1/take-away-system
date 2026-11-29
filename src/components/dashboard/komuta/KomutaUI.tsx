@@ -109,18 +109,30 @@ export function StripStat({
   );
 }
 
-// Kendi/Trendyol oranı — ince iki renkli çubuk + altında iki değer.
-export function ChannelSplitBar({ own, trendyol, format }: { own: number; trendyol: number; format: (n: number) => string }) {
-  const total = own + trendyol;
+// Kendi/Trendyol/Yemeksepeti oranı — ince çok renkli çubuk + altında değerler.
+// Yemeksepeti yalnız payı varsa görünür.
+export function ChannelSplitBar({
+  own,
+  trendyol,
+  yemeksepeti = 0,
+  format,
+}: {
+  own: number;
+  trendyol: number;
+  yemeksepeti?: number;
+  format: (n: number) => string;
+}) {
+  const total = own + trendyol + yemeksepeti;
   if (total <= 0) return null;
-  const ownPct = (own / total) * 100;
+  const pct = (n: number) => `${(n / total) * 100}%`;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex h-1.25 overflow-hidden rounded-full bg-muted">
-        <div className="bg-blue-500" style={{ width: `${ownPct}%` }} />
-        <div className="bg-orange-500" style={{ width: `${100 - ownPct}%` }} />
+        <div className="bg-blue-500" style={{ width: pct(own) }} />
+        <div className="bg-orange-500" style={{ width: pct(trendyol) }} />
+        {yemeksepeti > 0 && <div className="bg-red-500" style={{ width: pct(yemeksepeti) }} />}
       </div>
-      <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
+      <div className="flex justify-between gap-x-1.5 text-[11px] tabular-nums text-muted-foreground">
         <span className="flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-blue-500" />
           {format(own)}
@@ -129,6 +141,12 @@ export function ChannelSplitBar({ own, trendyol, format }: { own: number; trendy
           <span className="size-1.5 rounded-full bg-orange-500" />
           {format(trendyol)}
         </span>
+        {yemeksepeti > 0 && (
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-red-500" />
+            {format(yemeksepeti)}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -31,10 +31,11 @@ export function ProductsView({ orders }: { orders: EndOfDayOrder[] }) {
         const r =
           map.get(k) ??
           { key: k, name: it.name, own: 0, trendyol: 0, gross: 0, net: 0, estimated: false, names: new Map() };
-        r[o.channel] += it.qty;
+        // Yemeksepeti de platform: Trendyol sütununa (platform adedi) yazılır.
+        r[o.channel === "own" ? "own" : "trendyol"] += it.qty;
         r.gross += it.gross;
         r.net += it.net;
-        if (o.channel === "trendyol" && o.netEstimated) r.estimated = true;
+        if (o.channel !== "own" && o.netEstimated) r.estimated = true;
         // Görünen ad: en çok satılan yazım (kendi menü ve Trendyol farklı yazabilir).
         r.names.set(it.name, (r.names.get(it.name) ?? 0) + it.qty);
         map.set(k, r);
@@ -107,9 +108,9 @@ export function ProductsView({ orders }: { orders: EndOfDayOrder[] }) {
         </span>
       </div>
       <p className="px-3 py-2.5 text-[11px] text-muted-foreground">
-        Trendyol&apos;da eline geçen = komisyon ve senin karşıladığın indirim düşülmüş tutar, ürünlere fiyat payına göre
-        dağıtıldı. <span className="font-medium">~</span> = henüz Trendyol ödeme kaydı yok, tahmini. Kendi siparişte
-        kesinti yok.
+        Trendyol ve Yemeksepeti&apos;nde eline geçen = komisyon ve senin karşıladığın indirim düşülmüş tutar, ürünlere
+        fiyat payına göre dağıtıldı. <span className="font-medium">~</span> = platformun hesabı henüz kesinleşmedi,
+        tahmini. Kendi siparişte kesinti yok.
       </p>
     </div>
   );
