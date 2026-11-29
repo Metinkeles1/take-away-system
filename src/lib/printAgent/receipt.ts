@@ -167,7 +167,8 @@ function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
   out.push(R3(["ÜRÜN", "AD", "TUTAR"], SM, { b: true, u: true }));
   for (const it of d.items) {
     out.push(R3([it.name, `x${it.qty}`, price(it.total)], N, { b: true }));
-    if (it.details.length) out.push(T(`  ${it.details.join(", ")}`, N));
+    // Seçimler kalın: ince yazı termal yazıcıda silik çıkıyordu.
+    if (it.details.length) out.push(T(`  ${it.details.join(", ")}`, N, { b: true }));
     if (it.removed.length) {
       out.push(T(`  – ${it.removed.map((r) => r.toLocaleUpperCase("tr")).join(", ")} İSTEMİYOR`, N, { b: true }));
     }
@@ -234,7 +235,7 @@ export function buildTrendyolReceipt(
 
 // ─── Yemeksepeti kasa fişi ─────────────────────────────────────────────────
 // Sistem siparişi otomatik kabul edince basılır. Düzen Trendyol fişiyle aynı.
-export function buildYemeksepetiReceipt(o: Order, _opts: { minutes?: number } = {}): ReceiptLine[] {
+export function buildYemeksepetiReceipt(o: Order): ReceiptLine[] {
   return buildPlatformReceipt({
     title: "YEMEKSEPETİ",
     number: String(o.orderCode ?? o.orderNumber),
