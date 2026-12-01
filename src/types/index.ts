@@ -189,6 +189,10 @@ export interface CustomerOpenAccounts {
   orders: OpenAccountRef[];
 }
 
+// Fişte eski açık hesap nasıl görünsün: "detail" = sipariş sipariş döküm,
+// "total" = tek satır toplam + GENEL TOPLAM, "none" = fişe hiç basılmaz.
+export type DebtPrintMode = "detail" | "total" | "none";
+
 // ─── Sepet İndirimi ──────────────────────────────────────────────────────────
 // "percent": ara toplamın yüzdesi (%10). "amount": sabit tutar (50 ₺).
 export type DiscountType = "percent" | "amount";

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useMemo, useSyncExternalStore } from "react";
-import { type CustomerOpenAccounts, type OrderDraft, type PortionOption } from "@/types";
+import { type CustomerOpenAccounts, type DebtPrintMode, type OrderDraft, type PortionOption } from "@/types";
 import { formatCurrency, formatPhone } from "@/lib/utils";
 import { calcDiscountAmount, discountLabel } from "@/lib/orders/discount";
 
@@ -18,6 +18,8 @@ interface ThermalReceiptProps {
   // bölümü (tam dökümlü) + GENEL TOPLAM eklenir; kurye kapıda toplam alacağı
   // tek kâğıttan görür. Boş/undefined ise fiş bugünküyle birebir aynı kalır.
   openAccounts?: CustomerOpenAccounts | null;
+  // Eski borç fişte nasıl görünsün (varsayılan: detaylı döküm).
+  debtMode?: DebtPrintMode;
 }
 
 // Eski açık hesap satırlarındaki tarih — sadece geçmiş createdAt formatlanır
@@ -126,8 +128,9 @@ const SectionTitle = ({ children }: { children: React.ReactNode }) => (
 );
 
 const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
-  ({ draft, total, subtotal, orderNumber, createdAt, openAccounts }, ref) => {
-    const hasDebt = !!openAccounts && openAccounts.orders.length > 0;
+  ({ draft, total, subtotal, orderNumber, createdAt, openAccounts, debtMode = "detail" }, ref) => {
+    const hasDebt = debtMode !== "none" && !!openAccounts && openAccounts.orders.length > 0;
+    const showDebtDetail = debtMode === "detail";
     const grandTotal = total + (openAccounts?.total ?? 0);
     const discountAmount = calcDiscountAmount(subtotal, draft.discount);
     const uniqueId = useId();
@@ -452,7 +455,7 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                       fontWeight: 700,
                       letterSpacing: "0.5px",
                       textTransform: "uppercase",
-                      marginBottom: "4px",
+                      marginBottom: showDebtDetail ? "4px" : 0,
                     }}
                   >
                     <span>Eski Açık Hesap ({openAccounts!.count})</span>
@@ -461,7 +464,7 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                     </span>
                   </div>
 
-                  {openAccounts!.orders.map((d, oi) => (
+                  {showDebtDetail && openAccounts!.orders.map((d, oi) => (
                     <div
                       key={d.id}
                       style={{ marginTop: oi === 0 ? 0 : "6px" }}

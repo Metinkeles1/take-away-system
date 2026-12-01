@@ -42,7 +42,7 @@ import {
 } from "./receipt";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
-import type { CustomerOpenAccounts, Order } from "@/types";
+import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
 import { notifyPrintAgents } from "@/lib/pusher/server";
@@ -196,6 +196,7 @@ async function anyPrintingDevice(): Promise<boolean> {
 export async function queuePanelReceipt(
   order: Order,
   openAccounts?: CustomerOpenAccounts | null,
+  debtMode: DebtPrintMode = "detail",
 ): Promise<{ ok: boolean; error?: string }> {
   await connectDB();
   if (!(await anyPrintingDevice())) {
@@ -208,7 +209,7 @@ export async function queuePanelReceipt(
     orderNumber: String(order.orderNumber),
     accountName: "Panel",
     printQueuedAt: now,
-    receipt: buildPanelReceipt(order, openAccounts),
+    receipt: buildPanelReceipt(order, openAccounts, debtMode),
   });
   await notifyPrintAgents();
   return { ok: true };

@@ -6,12 +6,13 @@ import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
 import { useOrderStore } from "@/store/orderStore";
 import { printOrderAtKasa, sendOrderToStations } from "@/actions/printStations";
+import type { DebtPrintMode } from "@/types";
 
 interface UseOrderSubmitResult {
   isSubmitting: boolean;
   receiptRef: React.RefObject<HTMLDivElement | null>;
   /** Yeni sipariş tamamla. alsoPrint=true: bu cihazdan yazdır; "kasa": fiş kasadaki programdan. */
-  onComplete: (alsoPrint: boolean | "kasa") => Promise<void>;
+  onComplete: (alsoPrint: boolean | "kasa", debtMode?: DebtPrintMode) => Promise<void>;
   /** Düzenleme modunda değişiklikleri kaydet. */
   onSaveEdit: () => Promise<void>;
   /** Düzenlemeyi iptal et — draft'ı sıfırla, geri dön. */
@@ -38,7 +39,7 @@ export function useOrderSubmit(): UseOrderSubmitResult {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const onComplete = useCallback(
-    async (alsoPrint: boolean | "kasa") => {
+    async (alsoPrint: boolean | "kasa", debtMode: DebtPrintMode = "detail") => {
       if (isSubmitting) return;
       // Defansif: edit modunda yeni sipariş oluşturulmasın (duplicate'i önler)
       if (editingOrderId) {
@@ -67,7 +68,7 @@ export function useOrderSubmit(): UseOrderSubmitResult {
             .catch(() => toast.error("Mutfak fişleri gönderilemedi"));
           if (alsoPrint === "kasa") {
             // Telefondan: kasa fişi de kasadaki programdan basılır.
-            const r = await printOrderAtKasa(order.id).catch(() => ({ ok: false, error: undefined }));
+            const r = await printOrderAtKasa(order.id, debtMode).catch(() => ({ ok: false, error: undefined }));
             if (r.ok) toast.success("Fiş kasaya gönderildi");
             else toast.error(r.error ?? "Fiş kasaya gönderilemedi");
           } else {

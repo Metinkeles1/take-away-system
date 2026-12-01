@@ -13,7 +13,7 @@
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
 import { lineCustomization } from "@/lib/integrations/trendyol/packageUtils";
-import type { CustomerOpenAccounts, Order } from "@/types";
+import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 
 type Size = 1 | 2 | 3 | 4;
 type Font = { pt?: number; f?: "m" };
@@ -369,7 +369,11 @@ const fmtPhone = (phone: string) => {
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}` : phone;
 };
 
-export function buildPanelReceipt(o: Order, openAccounts?: CustomerOpenAccounts | null): ReceiptLine[] {
+export function buildPanelReceipt(
+  o: Order,
+  openAccounts?: CustomerOpenAccounts | null,
+  debtMode: DebtPrintMode = "detail",
+): ReceiptLine[] {
   const out: ReceiptLine[] = [];
   out.push({ k: "t", x: "KONAK KEBAP", s: 3, b: true, a: "c" });
   out.push({ k: "t", x: "Paket Servis", s: 1, a: "c" });
@@ -409,10 +413,10 @@ export function buildPanelReceipt(o: Order, openAccounts?: CustomerOpenAccounts 
   if (o.deliveryFee) out.push({ k: "r", l: "Teslimat", r: money(o.deliveryFee), s: 1 });
   out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
 
-  if (openAccounts && openAccounts.orders.length > 0) {
+  if (debtMode !== "none" && openAccounts && openAccounts.orders.length > 0) {
     out.push({ k: "hr" });
     out.push({ k: "r", l: `ESKİ AÇIK HESAP (${openAccounts.count})`, r: money(openAccounts.total), s: 1, b: true });
-    for (const d of openAccounts.orders) {
+    for (const d of debtMode === "detail" ? openAccounts.orders : []) {
       const day = new Date(d.createdAt).toLocaleDateString("tr-TR", { timeZone: TZ, day: "2-digit", month: "short" });
       out.push({ k: "r", l: `#${d.orderNumber} · ${day}`, r: money(d.total), s: 1 });
       for (const it of d.items) out.push({ k: "t", x: `   ${it.quantity}x ${it.name}`, s: 1 });

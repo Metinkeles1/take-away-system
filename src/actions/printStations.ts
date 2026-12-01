@@ -12,7 +12,7 @@ import {
   writeStationConfig,
 } from "@/lib/printAgent/stations";
 import { MAX_STATIONS, type PrintStation, type PrintStationConfig } from "@/lib/printAgent/stationTypes";
-import type { MenuCategory } from "@/types";
+import type { DebtPrintMode, MenuCategory } from "@/types";
 
 export type StationDeviceRow = {
   deviceId: string;
@@ -126,13 +126,16 @@ export async function sendOrderToStations(orderId: string): Promise<Result & { q
 
 // Telefondan "Kasa yazıcısından bas": kasa fişi kasadaki programdan çıkar.
 // Fişte müşterinin diğer açık hesapları da yer alır (tarayıcı fişiyle aynı).
-export async function printOrderAtKasa(orderId: string): Promise<Result> {
+export async function printOrderAtKasa(
+  orderId: string,
+  debtMode: DebtPrintMode = "detail",
+): Promise<Result> {
   try {
     const order = await getOrderById(orderId);
     if (!order) return { ok: false, error: "Sipariş bulunamadı" };
     const phone = order.customer.phone?.trim() ?? "";
     const open = phone.length >= 6 ? (await getOpenAccountsByPhone([phone])).get(phone) : undefined;
-    return await queuePanelReceipt(order, openAccountsExcluding(open, order.id) ?? null);
+    return await queuePanelReceipt(order, openAccountsExcluding(open, order.id) ?? null, debtMode);
   } catch (err) {
     console.error("[printOrderAtKasa]", err);
     return { ok: false, error: "Fiş kasaya gönderilemedi" };

@@ -16,6 +16,7 @@ import {
   type CustomerAddress,
   type PaymentMethod,
   type MealCardBrand,
+  type DebtPrintMode,
 } from "@/types";
 import { DEFAULT_IBAN_NAME, DEFAULT_IBAN_NUMBER } from "@/lib/constants";
 import ThermalReceipt from "@/components/receipt/ThermalReceipt";
@@ -66,6 +67,8 @@ export default function OrderSidePanel({
 
   // Müşterinin açık hesabı — uyarı kutusu + basılan fiş ortak kullanır (tek sorgu).
   const openAccounts = useCustomerOpenAccounts(draft.customer.phone ?? "");
+  // Eski borç fişte nasıl basılsın — her siparişte operatör seçer.
+  const [debtMode, setDebtMode] = useState<DebtPrintMode>("detail");
 
   // Submit/print/cancel orkestrasyonu hook'ta.
   const { isSubmitting, receiptRef, onComplete, onSaveEdit, onCancel } =
@@ -166,7 +169,11 @@ export default function OrderSidePanel({
             onSelectCustomer={handleSelectCustomer}
           />
 
-          <CustomerOpenAccountWarning accounts={openAccounts} />
+          <CustomerOpenAccountWarning
+            accounts={openAccounts}
+            debtMode={debtMode}
+            onDebtModeChange={setDebtMode}
+          />
 
           {!isEditMode && <CustomerWinbackHint phone={draft.customer.phone ?? ""} />}
 
@@ -220,14 +227,16 @@ export default function OrderSidePanel({
         isSubmitting={isSubmitting}
         mode={isEditMode ? "edit" : "create"}
         onComplete={isEditMode ? onSaveEdit : () => onComplete(false)}
-        onCompleteAndPrint={() => (isTouchDevice() ? setPrintChoiceOpen(true) : onComplete(true))}
+        onCompleteAndPrint={() =>
+          isTouchDevice() ? setPrintChoiceOpen(true) : onComplete(true, debtMode)
+        }
         onCancel={onCancel}
       />
 
       <PrintChoiceDialog
         open={printChoiceOpen}
         onOpenChange={setPrintChoiceOpen}
-        onChoose={(t) => void onComplete(t === "kasa" ? "kasa" : true)}
+        onChoose={(t) => void onComplete(t === "kasa" ? "kasa" : true, debtMode)}
       />
 
       {/* Gizli yazdırma fişi */}
@@ -238,6 +247,7 @@ export default function OrderSidePanel({
             total={total}
             subtotal={subtotal}
             openAccounts={openAccounts}
+            debtMode={debtMode}
           />
         </div>
       </div>

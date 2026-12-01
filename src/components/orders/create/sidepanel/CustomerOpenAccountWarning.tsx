@@ -6,15 +6,26 @@ import {
   agingLabel,
   AGING_BADGE_CLASS,
 } from "@/lib/orders/aging";
-import type { CustomerOpenAccounts } from "@/types";
+import type { CustomerOpenAccounts, DebtPrintMode } from "@/types";
+
+const DEBT_MODES: { value: DebtPrintMode; label: string }[] = [
+  { value: "detail", label: "Detaylı" },
+  { value: "total", label: "Sadece toplam" },
+  { value: "none", label: "Gösterme" },
+];
 
 // Yeni sipariş alınırken müşterinin ödenmemiş siparişleri varsa uyarı gösterir.
 // Borç birikmeden önce operatör görür, peşin tahsil etmeyi tercih edebilir.
 // Veri panelden `useCustomerOpenAccounts` ile gelir (fiş ile ortak — tek sorgu).
+// Altındaki seçim, eski borcun basılan fişte nasıl görüneceğini belirler.
 export function CustomerOpenAccountWarning({
   accounts,
+  debtMode,
+  onDebtModeChange,
 }: {
   accounts: CustomerOpenAccounts | null;
+  debtMode: DebtPrintMode;
+  onDebtModeChange: (mode: DebtPrintMode) => void;
 }) {
   if (!accounts) return null;
 
@@ -60,6 +71,27 @@ export function CustomerOpenAccountWarning({
           );
         })}
       </ul>
+      <div className="mt-2.5 border-t border-current/15 pt-2">
+        <div className="mb-1.5 text-xs font-semibold">Fişte eski borç:</div>
+        <div className="grid grid-cols-3 gap-1">
+          {DEBT_MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              onClick={() => onDebtModeChange(m.value)}
+              aria-pressed={debtMode === m.value}
+              className={cn(
+                "rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors",
+                debtMode === m.value
+                  ? "border-current bg-background text-foreground shadow-sm"
+                  : "border-transparent bg-current/5 hover:bg-current/10",
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
