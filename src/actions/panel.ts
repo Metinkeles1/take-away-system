@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/mongodb";
 import OrderModel from "@/models/Order";
 import TrendyolOrderModel from "@/models/TrendyolOrder";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
+import MigrosOrderModel from "@/models/MigrosOrder";
 import { ensureTrendyolArchiveFresh } from "@/lib/trendyol/archive";
 import { NON_REVENUE_STATUSES } from "@/lib/integrations/trendyol/packageUtils";
 import { istanbulDayStart } from "@/lib/datetime";
@@ -22,9 +23,10 @@ export interface PanelSummary {
   own: number; // bugünkü sipariş (iptal hariç) — telefon/kendi kanallar
   trendyol: number;
   yemeksepeti: number;
+  migros: number;
   cancelled: number;
   yesterdaySoFar: number; // dün aynı saate kadar gelen sipariş (adil kıyas)
-  hourly: { hour: number; own: number; trendyol: number; yemeksepeti: number }[]; // sipariş adedi
+  hourly: { hour: number; own: number; trendyol: number; yemeksepeti: number; migros: number }[]; // sipariş adedi
   deliveredToday: number; // bizim kuryelerin bugün teslim ettiği
   avgDeliveryMin: number | null;
   onTimeCount: number; // hedef süre içinde teslim edilen
@@ -52,7 +54,7 @@ export async function getPanelSummary(): Promise<PanelSummary> {
   const ySoFar = new Date(nowMs - DAY_MS);
 
   const YS_CANCEL = /CANCEL|REJECT|EXPIRED/i;
-  const [ownDocs, tyDocs, ownYesterday, tyYesterday, ownDelivered, tyDelivered, cash, open, couriers, target, courierCallEnabled, ysDocs, ysYesterday, ysDelivered] =
+  const [ownDocs, tyDocs, ownYesterday, tyYesterday, ownDelivered, tyDelivered, cash, open, couriers, target, courierCallEnabled, ysDocs, ysYesterday, ysDelivered, mgDocs, mgYesterday, mgDelivered] =
     await Promise.all([
       OrderModel.find({ source: { $ne: "trendyol" }, createdAt: { $gte: new Date(todayStart) } })
         .select({ createdAt: 1, status: 1 })
@@ -105,9 +107,25 @@ export async function getPanelSummary(): Promise<PanelSummary> {
       })
         .select({ deliveryDurationMin: 1 })
         .lean(),
+      // Migros Yemek (webhook deposu). İptal/ret = cancelledAt dolu. Teslim
+      // süresinde yalnız bizim kuryenin götürdükleri (Migros kuryesi hariç).
+      MigrosOrderModel.find({ placedAt: { $gte: new Date(todayStart) } })
+        .select({ placedAt: 1, cancelledAt: 1 })
+        .lean(),
+      MigrosOrderModel.countDocuments({
+        placedAt: { $gte: new Date(yStart), $lt: ySoFar },
+        cancelledAt: { $exists: false },
+      }),
+      MigrosOrderModel.find({
+        deliveryProvider: { $ne: "MIGROS" },
+        deliveredAt: { $gte: new Date(todayStart) },
+        deliveryDurationMin: { $gt: 0 },
+      })
+        .select({ deliveryDurationMin: 1 })
+        .lean(),
     ]);
 
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, own: 0, trendyol: 0, yemeksepeti: 0 }));
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, own: 0, trendyol: 0, yemeksepeti: 0, migros: 0 }));
   const hourOf = (d: Date | string) => Math.min(23, Math.max(0, Math.floor((new Date(d).getTime() - todayStart) / HOUR_MS)));
 
   let own = 0;
@@ -141,15 +159,26 @@ export async function getPanelSummary(): Promise<PanelSummary> {
     if (o.placedAt) hourly[hourOf(o.placedAt)].yemeksepeti++;
   }
 
-  const durations = [...ownDelivered, ...tyDelivered, ...ysDelivered].map((d) => Number(d.deliveryDurationMin) || 0);
+  let migros = 0;
+  for (const o of mgDocs) {
+    if (o.cancelledAt) {
+      cancelled++;
+      continue;
+    }
+    migros++;
+    if (o.placedAt) hourly[hourOf(o.placedAt)].migros++;
+  }
+
+  const durations = [...ownDelivered, ...tyDelivered, ...ysDelivered, ...mgDelivered].map((d) => Number(d.deliveryDurationMin) || 0);
   const deliveredToday = durations.length;
 
   return {
     own,
     trendyol,
     yemeksepeti,
+    migros,
     cancelled,
-    yesterdaySoFar: ownYesterday + tyYesterday + ysYesterday,
+    yesterdaySoFar: ownYesterday + tyYesterday + ysYesterday + mgYesterday,
     hourly,
     deliveredToday,
     avgDeliveryMin: deliveredToday ? Math.round(durations.reduce((s, m) => s + m, 0) / deliveredToday) : null,
