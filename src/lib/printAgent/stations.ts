@@ -176,8 +176,9 @@ function panelItem(it: OrderItem, category: string | null): RoutedItem {
   };
 }
 
-// Panelden girilen sipariş ("Tamamla + Yazdır").
-export async function queueOrderStations(orderId: string): Promise<number> {
+// Panelden girilen sipariş ("Tamamla + Yazdır"). reprint=true: sipariş detayındaki
+// "Mutfağa Gönder" — daha önce basılmış olsa da yeniden basar (yeni anahtar).
+export async function queueOrderStations(orderId: string, reprint = false): Promise<number> {
   const cfg = await readStationConfig();
   if (!stationsActive(cfg)) return 0;
   await connectDB();
@@ -187,7 +188,7 @@ export async function queueOrderStations(orderId: string): Promise<number> {
   if (!doc) return 0;
   return queueStationTickets(
     cfg,
-    `order-${orderId}`,
+    reprint ? `order-${orderId}-r${Date.now()}` : `order-${orderId}`,
     { source: "PANEL", number: String(doc.orderNumber), createdAt: doc.createdAt ?? new Date(), notes: doc.notes },
     (doc.items ?? []).map((it) => panelItem(it, it.product?.category ?? null)),
   );

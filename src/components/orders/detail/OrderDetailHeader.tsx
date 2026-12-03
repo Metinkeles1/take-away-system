@@ -12,12 +12,14 @@ import {
   XCircle,
   Wallet,
   Receipt,
+  ChefHat,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDate } from "@/lib/utils";
 import type { Order, OrderStatus } from "@/types";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { getActiveStationNames, resendOrderToStations } from "@/actions/printStations";
 import { toast } from "sonner";
 
 const iconMap: Record<OrderStatus, React.ElementType> = {
@@ -76,6 +78,26 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
 
   const isManual = !order.source || order.source === "manual";
   const canMarkOpen = isManual && order.paymentStatus !== "open";
+
+  // Mutfak istasyonları (Ayarlar) açıksa: fişi istasyon yazıcısına yeniden gönder.
+  const [stations, setStations] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    if (!isManual) return;
+    let alive = true;
+    void getActiveStationNames().then((n) => alive && setStations(n));
+    return () => {
+      alive = false;
+    };
+  }, [isManual]);
+
+  const handleSendStations = async () => {
+    setSending(true);
+    const r = await resendOrderToStations(order.id).catch(() => ({ ok: false, error: undefined }));
+    setSending(false);
+    if (r.ok) toast.success(`${stations.join(" / ")} fişi gönderildi`);
+    else toast.error(r.error ?? "Mutfak fişleri gönderilemedi");
+  };
 
   const handleMarkOpen = async () => {
     setMarking(true);
@@ -136,6 +158,17 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
         >
           <Receipt className="mr-2 h-4 w-4" />
           {showReceipt ? "Fişi Gizle" : "Fiş Önizle"}
+        </Button>
+      )}
+      {stations.length > 0 && (
+        <Button
+          variant="outline"
+          onClick={handleSendStations}
+          disabled={sending}
+          className="flex-1 sm:flex-none border-orange-300 text-orange-700 hover:bg-orange-50 hover:text-orange-800"
+        >
+          <ChefHat className="mr-2 h-4 w-4" />
+          {sending ? "Gönderiliyor..." : `${stations.length === 1 ? stations[0] : "Mutfağa"} Gönder`}
         </Button>
       )}
       <Button variant="outline" onClick={onPrint} className="flex-1 sm:flex-none">

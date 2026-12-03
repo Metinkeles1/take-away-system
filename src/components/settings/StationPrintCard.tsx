@@ -270,6 +270,12 @@ export function StationPrintCard() {
                       Deneme fişi
                     </Button>
                   </div>
+                  {s.deviceId && !s.printerName && (
+                    <p className="mt-2 text-xs text-amber-700">
+                      Yazıcı “otomatik” kalırsa bu fiş kasa fişiyle aynı yazıcıdan çıkabilir. Bu
+                      istasyonun yazıcısını listeden seçin.
+                    </p>
+                  )}
                 </li>
               );
             })}

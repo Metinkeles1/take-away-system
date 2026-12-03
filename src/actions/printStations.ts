@@ -9,6 +9,7 @@ import {
   queueOrderStations,
   queueStationTest,
   readStationConfig,
+  stationsActive,
   writeStationConfig,
 } from "@/lib/printAgent/stations";
 import { MAX_STATIONS, type PrintStation, type PrintStationConfig } from "@/lib/printAgent/stationTypes";
@@ -120,6 +121,31 @@ export async function sendOrderToStations(orderId: string): Promise<Result & { q
     return { ok: true, queued };
   } catch (err) {
     console.error("[sendOrderToStations]", err);
+    return { ok: false, error: "Mutfak fişleri gönderilemedi" };
+  }
+}
+
+// Sipariş detayı: istasyonlar açık mı (düğme ve istasyon adları için).
+export async function getActiveStationNames(): Promise<string[]> {
+  try {
+    const cfg = await readStationConfig();
+    if (!stationsActive(cfg)) return [];
+    return cfg.stations.filter((s) => s.deviceId).map((s) => s.name);
+  } catch {
+    return [];
+  }
+}
+
+// Sipariş detayı "Mutfağa Gönder": istasyon fişlerini (yeniden) basar.
+export async function resendOrderToStations(orderId: string): Promise<Result & { queued?: number }> {
+  try {
+    const queued = await queueOrderStations(orderId, true);
+    if (queued === 0) {
+      return { ok: false, error: "Bu siparişte istasyona giden ürün yok ya da istasyonlar kapalı" };
+    }
+    return { ok: true, queued };
+  } catch (err) {
+    console.error("[resendOrderToStations]", err);
     return { ok: false, error: "Mutfak fişleri gönderilemedi" };
   }
 }
