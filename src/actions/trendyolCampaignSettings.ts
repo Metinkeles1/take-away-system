@@ -76,21 +76,52 @@ function sanitize(raw: unknown): CampaignSettings {
   return { activeGroupId, groups, commissionRate };
 }
 
-export async function getCampaignSettings(): Promise<CampaignSettings> {
+// İşletme başına ayrı kayıt: "trendyolCampaignSettings:<satıcı ID>". İşletmeye
+// özel kayıt yoksa ortak (eski) kayıt, o da yoksa varsayılanlar kullanılır.
+function keyFor(isletme: string | null | undefined): string | null {
+  if (!isletme) return KEY;
+  return /^\d{1,20}$/.test(isletme) ? `${KEY}:${isletme}` : null;
+}
+
+async function readSettings(isletme: string | null | undefined): Promise<CampaignSettings> {
+  const key = keyFor(isletme);
+  if (!key) return defaults();
+  await connectDB();
+  const keys = key === KEY ? [KEY] : [key, KEY];
+  const docs = await SettingModel.find({ key: { $in: keys } })
+    .select("key value")
+    .lean<Array<{ key: string; value?: unknown }>>();
+  const own = docs.find((d) => d.key === key) ?? docs.find((d) => d.key === KEY);
+  return sanitize(own?.value);
+}
+
+export async function getCampaignSettings(
+  isletme?: string | null,
+): Promise<CampaignSettings> {
   try {
-    await connectDB();
-    const doc = await SettingModel.findOne({ key: KEY }).select("value").lean();
-    return sanitize((doc as unknown as { value?: unknown } | null)?.value);
+    return await readSettings(isletme);
   } catch (error) {
     console.error("[getCampaignSettings]", error);
     return defaults();
   }
 }
 
+// Birden çok işletmenin ayarları tek seferde (menüde "Tümü" görünümü için).
+export async function getCampaignSettingsMany(
+  isletmeler: string[],
+): Promise<Record<string, CampaignSettings>> {
+  const ids = [...new Set(isletmeler)].slice(0, 20);
+  const list = await Promise.all(ids.map((id) => getCampaignSettings(id)));
+  return Object.fromEntries(ids.map((id, i) => [id, list[i]]));
+}
+
 export async function saveCampaignSettings(
   input: CampaignSettings,
+  isletme?: string | null,
 ): Promise<{ ok: boolean; settings?: CampaignSettings; error?: string }> {
   try {
+    const key = keyFor(isletme);
+    if (!key) return { ok: false, error: "Geçersiz işletme." };
     const settings = sanitize(input);
     const active = settings.groups.find((g) => g.id === settings.activeGroupId);
     if (!active || active.tiers.length + active.flash.length === 0) {
@@ -98,7 +129,7 @@ export async function saveCampaignSettings(
     }
     await connectDB();
     await SettingModel.updateOne(
-      { key: KEY },
+      { key },
       { $set: { value: settings } },
       { upsert: true },
     );
@@ -110,9 +141,14 @@ export async function saveCampaignSettings(
   }
 }
 
-export async function resetCampaignSettings(): Promise<CampaignSettings> {
+// İşletme seçiliyse yalnız o işletmenin kaydı silinir (ortak ayara döner).
+export async function resetCampaignSettings(
+  isletme?: string | null,
+): Promise<CampaignSettings> {
+  const key = keyFor(isletme);
+  if (!key) return defaults();
   await connectDB();
-  await SettingModel.deleteOne({ key: KEY });
+  await SettingModel.deleteOne({ key });
   revalidatePath("/dashboard/trendyol/promotions");
-  return defaults();
+  return readSettings(isletme);
 }

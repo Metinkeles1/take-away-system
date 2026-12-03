@@ -5,7 +5,7 @@
 // üzerinden ciro/sipariş/ödeme/saatlik dağılım hesaplanır.
 
 import { unstable_cache } from "next/cache";
-import { trendyolScopeKey } from "@/lib/integrations/trendyol/scope";
+import { trendyolScopeKey, withIsletme } from "@/lib/integrations/trendyol/scope";
 import {
   listTrendyolPackages,
   type TrendyolPackage,
@@ -525,6 +525,14 @@ async function computeTrendyolPeriodOrders(
 
 export async function getTrendyolDashboardStats(
   period: TrendyolPeriod = "today",
+  referenceDate?: number,
+  isletme?: string | null,
+): Promise<TrendyolDashboardStats> {
+  return withIsletme(isletme, () => dashboardStats(period, referenceDate));
+}
+
+async function dashboardStats(
+  period: TrendyolPeriod,
   referenceDate?: number,
 ): Promise<TrendyolDashboardStats> {
   const key = `${dateKey(referenceDate)}:${trendyolScopeKey()}`;

@@ -3,6 +3,11 @@
 import { useEffect } from "react";
 import { ChevronRight, Store } from "lucide-react";
 import { usePathname } from "next/navigation";
+import {
+  TrendyolBusinessGate,
+  TrendyolBusinessPicker,
+  TrendyolBusinessProvider,
+} from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 // Sub-page'in breadcrumb son segmenti (büyük h2'yi layout duplicate etmez,
 // sadece "Trendyol › X" şeklinde bağlam verir).
@@ -30,11 +35,12 @@ export default function TrendyolLayout({ children }: { children: React.ReactNode
   }, [crumb]);
 
   return (
+    <TrendyolBusinessProvider>
     <div className="h-full flex flex-col overflow-hidden">
-      <header className="shrink-0 bg-white border-b px-4 sm:px-8 py-2.5">
+      <header className="shrink-0 bg-white border-b px-4 sm:px-8 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <nav
           aria-label="Sayfa konumu"
-          className="flex items-center gap-1.5 text-xs"
+          className="flex min-w-0 items-center gap-1.5 text-xs"
         >
           <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
           <span className="font-medium text-gray-700">Trendyol</span>
@@ -45,13 +51,15 @@ export default function TrendyolLayout({ children }: { children: React.ReactNode
             </>
           )}
         </nav>
+        <TrendyolBusinessPicker className="ml-auto" />
       </header>
 
       <div className="flex-1 min-h-0 bg-muted/30 flex flex-col overflow-hidden">
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
-          {children}
+          <TrendyolBusinessGate>{children}</TrendyolBusinessGate>
         </div>
       </div>
     </div>
+    </TrendyolBusinessProvider>
   );
 }

@@ -7,6 +7,7 @@ import {
   listTrendyolPackages,
   type TrendyolPackage,
 } from "@/lib/integrations/trendyol/client";
+import { withIsletme } from "@/lib/integrations/trendyol/scope";
 
 export type TrendyolRegionPeriod = "today" | "week" | "month";
 
@@ -87,6 +88,14 @@ function normalizeName(s: string | undefined | null): string {
 
 export async function getTrendyolRegions(
   period: TrendyolRegionPeriod = "today",
+  referenceDate?: number,
+  isletme?: string | null,
+): Promise<TrendyolRegionStats> {
+  return withIsletme(isletme, () => regionStats(period, referenceDate));
+}
+
+async function regionStats(
+  period: TrendyolRegionPeriod,
   referenceDate?: number,
 ): Promise<TrendyolRegionStats> {
   const { start, end } = periodRange(period, referenceDate);

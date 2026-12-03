@@ -30,8 +30,11 @@ import {
 } from "@/actions/trendyolMenu";
 import {
   getCampaignSettings,
+  getCampaignSettingsMany,
   type CampaignSettings,
 } from "@/actions/trendyolCampaignSettings";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
+import { ACCOUNT_DOT_CLASS, accountColor } from "@/lib/integrations/trendyol/accountColors";
 import type { CampaignGroup } from "@/lib/trendyolCampaigns";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -78,9 +81,14 @@ function normalizeTr(s: string): string {
     .replaceAll("ş", "s");
 }
 
+type BusinessInfo = { supplierId: string; name: string; color: string };
+
 export function MenuTab() {
+  const isletme = useTrendyolIsletme();
   const [data, setData] = useState<TrendyolMenuResult | null>(null);
-  const [settings, setSettings] = useState<CampaignSettings | null>(null);
+  // Kampanya ayarları: tek işletmede "" anahtarı (ortak kayıt); çoklu işletmede
+  // satıcı ID → o işletmenin ayarı.
+  const [settingsMap, setSettingsMap] = useState<Record<string, CampaignSettings>>({});
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
@@ -106,16 +114,23 @@ export function MenuTab() {
     loadingRef.current = true;
     setLoading(true);
     try {
-      const [menu, campaign] = await Promise.all([getTrendyolMenu(), getCampaignSettings()]);
+      const menu = await getTrendyolMenu(isletme);
+      const multi = menu.accountCount > 1;
+      const ids = isletme
+        ? [isletme]
+        : [...new Set(menu.stores.map((s) => s.supplierId))];
+      const map = multi
+        ? await getCampaignSettingsMany(ids)
+        : { "": await getCampaignSettings() };
       setData(menu);
-      setSettings(campaign);
+      setSettingsMap(map);
     } catch {
       toast.error("Menü yüklenemedi.");
     } finally {
       loadingRef.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [isletme]);
 
   useEffect(() => {
     load();
@@ -123,15 +138,45 @@ export function MenuTab() {
 
   const canEdit = data?.source === "api";
 
+  // ── İşletmeler ──
+  const multi = (data?.accountCount ?? 0) > 1;
+  const businessByStore = useMemo(() => {
+    const m = new Map<number, BusinessInfo>();
+    for (const s of data?.stores ?? [])
+      m.set(s.storeId, { supplierId: s.supplierId, name: s.name, color: s.color });
+    return m;
+  }, [data]);
+  // "Tümü" + 2+ işletme → kategoriler işletme başlıkları altında.
+  const showBusiness = multi && !isletme;
+  const settingsKeyOf = useCallback(
+    (storeId: number) => (multi ? (businessByStore.get(storeId)?.supplierId ?? "") : ""),
+    [multi, businessByStore],
+  );
+
+  // Düzenlenebilir tek ayar: tek işletme ya da seçili işletme.
+  const editKey = multi ? isletme : "";
+  const settings: CampaignSettings | null =
+    editKey !== null ? (settingsMap[editKey] ?? null) : null;
+  const setSettings = (s: CampaignSettings) =>
+    editKey !== null && setSettingsMap((m) => ({ ...m, [editKey]: s }));
+  const editBusinessName = isletme
+    ? (data?.stores.find((s) => s.supplierId === isletme)?.name ?? undefined)
+    : undefined;
+
   const group: CampaignGroup | null = useMemo(
     () => settings?.groups.find((g) => g.id === settings.activeGroupId) ?? null,
     [settings],
   );
+  // Her ürün kendi işletmesinin kademe + komisyonuyla hesaplanır.
   const calc = useCallback(
-    (price: number): PriceBreakdown | null =>
-      group && settings ? breakdown(group, price, settings.commissionRate) : null,
-    [group, settings],
+    (price: number, storeId: number): PriceBreakdown | null => {
+      const s = settingsMap[settingsKeyOf(storeId)];
+      const g = s?.groups.find((x) => x.id === s.activeGroupId);
+      return s && g ? breakdown(g, price, s.commissionRate) : null;
+    },
+    [settingsMap, settingsKeyOf],
   );
+  const hasAnySettings = Object.keys(settingsMap).length > 0;
 
   const sectionMap = useMemo(
     () => new Map((data?.sections ?? []).map((s) => [s.id, s])),
@@ -183,6 +228,7 @@ export function MenuTab() {
     }
 
     // Tüm menü: her ürün ilk (menü sırasındaki) kategorisinde bir kez görünür.
+    // Bölümler sunucuda işletme sırasına göre dizili gelir.
     const placed = new Set<number>();
     const out: { section: TrendyolMenuSectionInfo | null; items: TrendyolMenuItem[] }[] = [];
     for (const s of realSections) {
@@ -392,14 +438,14 @@ export function MenuTab() {
             variant="outline"
             size="sm"
             onClick={() =>
-              calc(0) &&
               exportMenuCsv(
                 groups.flatMap((g) => g.items),
                 (id) => sectionMap.get(id)?.name ?? "",
-                (p) => calc(p)!,
+                calc,
+                showBusiness ? (storeId) => businessByStore.get(storeId)?.name ?? "" : undefined,
               )
             }
-            disabled={visibleCount === 0 || !group}
+            disabled={visibleCount === 0 || !hasAnySettings}
             className="gap-1.5"
             title="Görünen ürünleri Excel (CSV) olarak indir"
           >
@@ -424,9 +470,16 @@ export function MenuTab() {
               className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-white hover:text-gray-900"
             >
               <Settings2 className="h-4 w-4" />
+              {editBusinessName && <>{editBusinessName} · </>}
               Grup {group.id} · komisyon %{Math.round(settings.commissionRate * 1000) / 10}
             </button>
           </div>
+        )}
+        {showBusiness && (
+          <p className="border-t bg-gray-50/70 px-4 py-2.5 text-xs text-gray-500">
+            Her işletmenin indirim ve hakedişi kendi kampanya ayarıyla hesaplanır. Kademeleri
+            düzenlemek için yukarıdan işletme seçin.
+          </p>
         )}
       </div>
 
@@ -436,16 +489,25 @@ export function MenuTab() {
           <nav className="sticky top-0 space-y-0.5 rounded-2xl border bg-white p-2">
             <SectionLink label="Tüm menü" count={counts.all} selected={sectionId === null} onClick={() => setSectionId(null)} />
             <div className="my-1 border-t" />
-            {realSections.map((s) => (
-              <SectionLink
-                key={s.id}
-                label={s.name}
-                count={s.productIds.length}
-                closed={!s.active}
-                selected={sectionId === s.id}
-                onClick={() => setSectionId(s.id)}
-              />
-            ))}
+            {realSections.map((s, i) => {
+              const biz = showBusiness ? businessByStore.get(s.storeId) : undefined;
+              const prevBiz =
+                i > 0 && showBusiness ? businessByStore.get(realSections[i - 1].storeId) : undefined;
+              return (
+                <div key={s.id}>
+                  {biz && biz.supplierId !== prevBiz?.supplierId && (
+                    <BusinessLabel biz={biz} className={cn("px-2.5 pb-1", i > 0 ? "pt-3" : "pt-1")} />
+                  )}
+                  <SectionLink
+                    label={s.name}
+                    count={s.productIds.length}
+                    closed={!s.active}
+                    selected={sectionId === s.id}
+                    onClick={() => setSectionId(s.id)}
+                  />
+                </div>
+              );
+            })}
             {curatedSections.length > 0 && (
               <>
                 <p className="px-2.5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-gray-400">
@@ -454,7 +516,11 @@ export function MenuTab() {
                 {curatedSections.map((s) => (
                   <SectionLink
                     key={s.id}
-                    label={s.name}
+                    label={
+                      showBusiness
+                        ? `${s.name} · ${businessByStore.get(s.storeId)?.name ?? ""}`
+                        : s.name
+                    }
                     count={s.productIds.length}
                     closed={!s.active}
                     selected={sectionId === s.id}
@@ -503,7 +569,9 @@ export function MenuTab() {
             {[...realSections, ...curatedSections].map((s) => (
               <Chip
                 key={s.id}
-                label={s.name}
+                label={
+                  showBusiness ? `${s.name} · ${businessByStore.get(s.storeId)?.name ?? ""}` : s.name
+                }
                 closed={!s.active}
                 selected={sectionId === s.id}
                 onClick={() => setSectionId(s.id)}
@@ -527,8 +595,19 @@ export function MenuTab() {
                 <span className="text-right">Satış</span>
               </div>
 
-              {groups.map(({ section, items }) => (
+              {groups.map(({ section, items }, gi) => {
+                const biz =
+                  showBusiness && section ? businessByStore.get(section.storeId) : undefined;
+                const prev = groups[gi - 1]?.section;
+                const prevBiz = showBusiness && prev ? businessByStore.get(prev.storeId) : undefined;
+                return (
                 <div key={section?.id ?? OTHER_GROUP}>
+                  {biz && biz.supplierId !== prevBiz?.supplierId && (
+                    <BusinessLabel
+                      biz={biz}
+                      className="border-t-4 border-gray-100 bg-white px-4 py-2.5 text-sm first:border-t-0"
+                    />
+                  )}
                   <GroupHeader
                     section={section}
                     count={items.length}
@@ -553,7 +632,8 @@ export function MenuTab() {
                     ))}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -604,7 +684,12 @@ export function MenuTab() {
           <div className="max-h-64 divide-y overflow-y-auto rounded-lg border text-sm">
             {changes.map((c) => (
               <div key={c.productId} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span className="truncate text-gray-700">{c.name}</span>
+                <span className="truncate text-gray-700">
+                  {c.name}
+                  {showBusiness && (
+                    <span className="text-gray-400"> · {businessByStore.get(c.storeId)?.name}</span>
+                  )}
+                </span>
                 <span className="shrink-0 tabular-nums">
                   <span className="text-gray-400 line-through">{formatTl(c.oldPrice)}</span>{" "}
                   <b className={c.newPrice > c.oldPrice ? "text-emerald-700" : "text-rose-700"}>
@@ -663,6 +748,8 @@ export function MenuTab() {
           onOpenChange={setSettingsOpen}
           settings={settings}
           onSaved={setSettings}
+          isletme={multi ? isletme : null}
+          isletmeName={editBusinessName}
         />
       )}
     </div>
@@ -754,6 +841,15 @@ function TierSummary({ group }: { group: CampaignGroup }) {
         </span>
       ))}
     </div>
+  );
+}
+
+function BusinessLabel({ biz, className }: { biz: BusinessInfo; className?: string }) {
+  return (
+    <p className={cn("flex items-center gap-1.5 font-semibold text-gray-900", className)}>
+      <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", ACCOUNT_DOT_CLASS[accountColor(biz.color)])} />
+      <span className="truncate">{biz.name}</span>
+    </p>
   );
 }
 
@@ -907,14 +1003,14 @@ const ProductRow = memo(function ProductRow({
   draft: number | undefined;
   error: string | undefined;
   onSale: boolean;
-  calc: (price: number) => PriceBreakdown | null;
+  calc: (price: number, storeId: number) => PriceBreakdown | null;
   canEdit: boolean;
   busy: boolean;
   onDraft: (item: TrendyolMenuItem, value: number | null) => void;
   onToggle: (item: TrendyolMenuItem) => void;
 }) {
   const price = draft ?? item.price;
-  const b = calc(price);
+  const b = calc(price, item.storeId);
   const sectionClosed = item.isActive && !onSale;
 
   const discountCell = b ? (

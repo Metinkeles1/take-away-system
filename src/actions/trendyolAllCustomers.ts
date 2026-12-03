@@ -15,6 +15,7 @@ import {
   type TrendyolReview,
 } from "@/lib/integrations/trendyol/client";
 import { getAllTrendyolStores } from "@/lib/integrations/trendyol/accounts";
+import { withIsletme } from "@/lib/integrations/trendyol/scope";
 import { ensureTrendyolArchiveFresh } from "@/lib/trendyol/archive";
 import { FALLBACK_COMMISSION_RATE } from "@/lib/integrations/trendyol/packageUtils";
 
@@ -63,7 +64,12 @@ export interface GetAllCustomersParams {
 
 export async function getAllCustomers(
   params: GetAllCustomersParams = {},
+  isletme?: string | null,
 ): Promise<GetAllCustomersResult> {
+  return withIsletme(isletme, () => allCustomers(params));
+}
+
+async function allCustomers(params: GetAllCustomersParams): Promise<GetAllCustomersResult> {
   const { search = "", sortBy = "lastOrder", page = 0, size = 25 } = params;
 
   try {

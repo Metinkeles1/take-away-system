@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
@@ -74,18 +75,19 @@ export function RegionsTab() {
 
   const isToday = selectedDate === todayValue && todayValue !== "";
 
+  const isletme = useTrendyolIsletme();
   const load = useCallback(async () => {
     if (!selectedDate) return;
     setIsLoading(true);
     try {
       const refDate = parseDateInputValue(selectedDate).getTime();
-      const r = await getTrendyolRegions(period, refDate);
+      const r = await getTrendyolRegions(period, refDate, isletme);
       setData(r);
       setSelectedDistrict(null);
     } finally {
       setIsLoading(false);
     }
-  }, [period, selectedDate]);
+  }, [period, selectedDate, isletme]);
 
   useEffect(() => {
     if (selectedDate) load();

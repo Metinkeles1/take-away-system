@@ -56,11 +56,16 @@ export function CampaignSettingsSheet({
   onOpenChange,
   settings,
   onSaved,
+  isletme,
+  isletmeName,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: CampaignSettings;
   onSaved: (s: CampaignSettings) => void;
+  // Çoklu işletmede ayar bu işletmeye kaydedilir (yoksa ortak kayıt).
+  isletme?: string | null;
+  isletmeName?: string;
 }) {
   // Taslak kayıtlı değerlerden kurulur; üst bileşen panel her açıldığında
   // key değiştirerek bileşeni yeniden oluşturur (taze taslak).
@@ -103,7 +108,7 @@ export function CampaignSettingsSheet({
       activeGroupId: groupId,
       commissionRate: ratePct / 100,
       groups: groups.map((g) => ({ id: g.id, tiers: toTiers(g.tiers), flash: toTiers(g.flash) })),
-    });
+    }, isletme);
     setSaving(false);
     if (!res.ok || !res.settings) {
       toast.error(res.error ?? "Kaydedilemedi.");
@@ -118,7 +123,7 @@ export function CampaignSettingsSheet({
     if (!confirm("Tüm gruplar sözleşme varsayılanlarına dönsün mü?")) return;
     setSaving(true);
     try {
-      const s = await resetCampaignSettings();
+      const s = await resetCampaignSettings(isletme);
       onSaved(s);
       toast.success("Varsayılan kademelere dönüldü.");
       onOpenChange(false);
@@ -136,7 +141,7 @@ export function CampaignSettingsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
         <SheetHeader className="border-b">
-          <SheetTitle>Kampanya kademeleri</SheetTitle>
+          <SheetTitle>Kampanya kademeleri{isletmeName ? ` · ${isletmeName}` : ""}</SheetTitle>
           <SheetDescription>
             Sepet tutarı bir eşiğe ulaşınca o kademenin indirimi uygulanır; kademeler toplanmaz,
             ulaşılan en yüksek olan geçerlidir. Normal ve flaş kademe birleşmez; hangisi

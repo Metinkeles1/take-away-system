@@ -15,11 +15,13 @@ import {
   type TrendyolMenuProduct,
   type TrendyolPriceUpdateItem,
 } from "@/lib/integrations/trendyol/client";
-import { resolveTrendyolStoreIds } from "@/lib/integrations/trendyol/stores";
+import { resolveTrendyolStores } from "@/lib/integrations/trendyol/stores";
 import {
   accountForStore,
+  getAllTrendyolAccounts,
   type TrendyolCreds,
 } from "@/lib/integrations/trendyol/accounts";
+import { withIsletme } from "@/lib/integrations/trendyol/scope";
 
 export interface TrendyolMenuItem {
   productId: number;
@@ -44,10 +46,21 @@ export interface TrendyolMenuSectionInfo {
   productIds: number[]; // kategori içi sırasıyla
 }
 
+// Mağazanın ait olduğu işletme (Trendyol hesabı).
+export interface TrendyolMenuStore {
+  storeId: number;
+  supplierId: string;
+  name: string;
+  color: string;
+}
+
 export interface TrendyolMenuResult {
   fetchedAt: string;
   source: "api" | "fallback";
   storeIds: number[];
+  // İşletme sırasıyla (Ayarlar'daki sıra). Menü "Tümü" görünümünde bununla ayrılır.
+  stores: TrendyolMenuStore[];
+  accountCount: number; // toplam aktif işletme sayısı (filtreden bağımsız)
   sections: TrendyolMenuSectionInfo[]; // menü sırasıyla
   items: TrendyolMenuItem[];
   error?: string;
@@ -203,8 +216,24 @@ function normalize(
 }
 
 
-export async function getTrendyolMenu(): Promise<TrendyolMenuResult> {
-  const storeIds = await resolveTrendyolStoreIds();
+// isletme: satıcı ID → yalnız o işletmenin menüsü; boş → tüm işletmeler
+// (işletme sırasına göre ayrı ayrı, iç içe değil).
+export async function getTrendyolMenu(isletme?: string | null): Promise<TrendyolMenuResult> {
+  const accountCount = (await getAllTrendyolAccounts().catch(() => [])).length;
+  const res = await withIsletme(isletme, () => loadMenu());
+  return { ...res, accountCount };
+}
+
+async function loadMenu(): Promise<Omit<TrendyolMenuResult, "accountCount">> {
+  const resolved = await resolveTrendyolStores();
+  const storeIds = resolved.map((r) => r.storeId);
+  const stores: TrendyolMenuStore[] = resolved.map(({ storeId, account }) => ({
+    storeId,
+    supplierId: account.supplierId,
+    name: account.name,
+    color: account.color,
+  }));
+  const storeOrder = new Map(storeIds.map((id, i) => [id, i]));
 
   if (storeIds.length === 0) {
     return await fallbackFromPackages(
@@ -214,8 +243,8 @@ export async function getTrendyolMenu(): Promise<TrendyolMenuResult> {
 
   try {
     const responses = await Promise.all(
-      storeIds.map((storeId) =>
-        listTrendyolMenuProducts({ storeId }).then((res) => ({ storeId, res })),
+      resolved.map(({ storeId, account }) =>
+        listTrendyolMenuProducts({ storeId, account }).then((res) => ({ storeId, res })),
       ),
     );
 
@@ -297,7 +326,14 @@ export async function getTrendyolMenu(): Promise<TrendyolMenuResult> {
       fetchedAt: new Date().toISOString(),
       source: "api",
       storeIds,
-      sections: [...sectionById.values()].sort((a, b) => a.position - b.position),
+      stores,
+      // Önce işletme/mağaza sırası, sonra Trendyol'daki kategori sırası — iki
+      // işletmenin kategorileri birbirine karışmasın.
+      sections: [...sectionById.values()].sort(
+        (a, b) =>
+          (storeOrder.get(a.storeId) ?? 0) - (storeOrder.get(b.storeId) ?? 0) ||
+          a.position - b.position,
+      ),
       items: items.sort((a, b) => a.name.localeCompare(b.name, "tr")),
       error: errors.length > 0 ? errors.join("; ") : undefined,
     };
@@ -310,11 +346,14 @@ export async function getTrendyolMenu(): Promise<TrendyolMenuResult> {
 
 // Fallback: menü API'si çalışmazsa son 30 günün paketlerinden ürünleri çıkar
 // (salt okunur; fiyat ve durum yaklaşık).
-async function fallbackFromPackages(reason: string): Promise<TrendyolMenuResult> {
-  const empty: TrendyolMenuResult = {
+async function fallbackFromPackages(
+  reason: string,
+): Promise<Omit<TrendyolMenuResult, "accountCount">> {
+  const empty: Omit<TrendyolMenuResult, "accountCount"> = {
     fetchedAt: new Date().toISOString(),
     source: "fallback",
     storeIds: [],
+    stores: [],
     sections: [],
     items: [],
     error: reason,
@@ -351,9 +390,15 @@ async function fallbackFromPackages(reason: string): Promise<TrendyolMenuResult>
       if (page + 1 >= (res.data.totalPages ?? 1)) break;
       page++;
     }
+    const stores: TrendyolMenuStore[] = [];
+    for (const storeId of storeIds) {
+      const a = await accountForStore(storeId);
+      if (a) stores.push({ storeId, supplierId: a.supplierId, name: a.name, color: a.color });
+    }
     return {
       ...empty,
       storeIds: [...storeIds],
+      stores,
       items: [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "tr")),
     };
   } catch {

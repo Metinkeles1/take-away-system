@@ -31,3 +31,10 @@ export function trendyolScopeKey(): string {
 export function runUnscoped<T>(fn: () => T): T {
   return als.exit(fn);
 }
+
+// İstemciden gelen işletme seçimiyle (satıcı ID ya da boş = hepsi) çalıştır.
+// Geçersiz değer sessizce "hepsi" sayılır.
+export function withIsletme<T>(isletme: string | null | undefined, fn: () => T): T {
+  const id = isletme && /^\d{1,20}$/.test(isletme) ? isletme : null;
+  return runWithTrendyolScope(id, fn);
+}

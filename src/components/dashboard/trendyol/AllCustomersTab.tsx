@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -129,6 +130,7 @@ export function AllCustomersTab() {
     return () => clearTimeout(t);
   }, [search]);
 
+  const isletme = useTrendyolIsletme();
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -138,7 +140,7 @@ export function AllCustomersTab() {
         sortBy,
         page,
         size: PAGE_SIZE,
-      });
+      }, isletme);
       setRows(res.customers);
       setTotalCount(res.totalCount);
       setTotalPages(res.totalPages);
@@ -146,7 +148,7 @@ export function AllCustomersTab() {
     } finally {
       setLoading(false);
     }
-  }, [searchDebounced, sortBy, page]);
+  }, [searchDebounced, sortBy, page, isletme]);
 
   useEffect(() => {
     load();

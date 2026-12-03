@@ -69,9 +69,11 @@ function csvNumber(n: number): string {
 export function exportMenuCsv(
   items: TrendyolMenuItem[],
   sectionName: (id: number) => string,
-  calc: (price: number) => PriceBreakdown,
+  calc: (price: number, storeId: number) => PriceBreakdown | null,
+  businessName?: (storeId: number) => string, // çoklu işletmede "İşletme" sütunu
 ) {
   const headers = [
+    ...(businessName ? ["İşletme"] : []),
     "Ürün",
     "Kategori",
     "Fiyat (₺)",
@@ -82,14 +84,15 @@ export function exportMenuCsv(
     "Açıklama",
   ];
   const rows = items.map((item) => {
-    const b = calc(item.price);
+    const b = calc(item.price, item.storeId);
     return [
+      ...(businessName ? [businessName(item.storeId)] : []),
       item.name,
       item.sectionIds.map(sectionName).join(", "),
       csvNumber(item.price),
-      b.discount > 0 ? csvNumber(b.discount) : "",
-      csvNumber(b.customerPays),
-      csvNumber(b.payout),
+      b && b.discount > 0 ? csvNumber(b.discount) : "",
+      b ? csvNumber(b.customerPays) : "",
+      b ? csvNumber(b.payout) : "",
       item.isActive ? "Satışta" : "Kapalı",
       item.description ?? "",
     ];

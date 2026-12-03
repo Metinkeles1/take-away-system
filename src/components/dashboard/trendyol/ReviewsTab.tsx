@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -191,23 +192,24 @@ export function ReviewsTab() {
     [page, delivery, hasComment, answerStatus],
   );
 
+  const isletme = useTrendyolIsletme();
   const loadStats = useCallback(async () => {
     setStatsLoading(true);
     try {
-      setStats(await getTrendyolReviewStats());
+      setStats(await getTrendyolReviewStats(isletme));
     } finally {
       setStatsLoading(false);
     }
-  }, []);
+  }, [isletme]);
 
   const loadList = useCallback(async () => {
     setListLoading(true);
     try {
-      setList(await getTrendyolReviews(filters));
+      setList(await getTrendyolReviews(filters, isletme));
     } finally {
       setListLoading(false);
     }
-  }, [filters]);
+  }, [filters, isletme]);
 
   useEffect(() => {
     loadStats();

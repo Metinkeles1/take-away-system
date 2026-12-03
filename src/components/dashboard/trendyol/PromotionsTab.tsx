@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 // Trendyol GO Yemek "Çok Al Az Öde" sepet kampanyaları.
 //
@@ -22,10 +23,11 @@ import {
 import { formatCurrency } from "@/lib/utils";
 
 export function PromotionsTab() {
+  const isletme = useTrendyolIsletme();
   const [settings, setSettings] = useState<CampaignSettings | null>(null);
   useEffect(() => {
-    getCampaignSettings().then(setSettings);
-  }, []);
+    getCampaignSettings(isletme).then(setSettings);
+  }, [isletme]);
 
   return (
     <div className="space-y-4">

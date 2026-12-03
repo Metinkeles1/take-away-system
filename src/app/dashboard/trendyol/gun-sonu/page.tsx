@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import {
@@ -54,18 +55,19 @@ export default function TrendyolGunSonuPage() {
 
   const isToday = selectedDate === todayValue && todayValue !== "";
 
+  const isletme = useTrendyolIsletme();
   const loadStats = useCallback(async () => {
     if (!selectedDate) return;
     setIsLoading(true);
     try {
       const refDate = parseDateInputValue(selectedDate).getTime();
-      const result = await getTrendyolDashboardStats(period, refDate);
+      const result = await getTrendyolDashboardStats(period, refDate, isletme);
       setStats(result);
       return result;
     } finally {
       setIsLoading(false);
     }
-  }, [period, selectedDate]);
+  }, [period, selectedDate, isletme]);
 
   // Period/tarih değişince yükle. Geçici API hatası dönerse (ilk yüklemede
   // bazen oluyor) bir kez otomatik tekrar dener — kullanıcı elle yenilemesin.

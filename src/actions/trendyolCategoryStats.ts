@@ -6,6 +6,7 @@
 // period semantikleri (today/week/month + referans tarih) ve API tampon mantığı.
 
 import { unstable_cache } from "next/cache";
+import { trendyolScopeKey, withIsletme } from "@/lib/integrations/trendyol/scope";
 import {
   listTrendyolPackages,
   listTrendyolMenuProducts,
@@ -251,9 +252,12 @@ const cachedPast = unstable_cache(
 export async function getTrendyolCategoryStats(
   period: TrendyolPeriod = "today",
   referenceDate?: number,
+  isletme?: string | null,
 ): Promise<TrendyolCategoryStats> {
-  const key = dateKey(referenceDate);
-  const refTs = referenceDate ?? Date.now();
-  const fn = isReferenceToday(referenceDate) ? cachedToday : cachedPast;
-  return fn(period, key, refTs);
+  return withIsletme(isletme, () => {
+    const key = `${dateKey(referenceDate)}:${trendyolScopeKey()}`;
+    const refTs = referenceDate ?? Date.now();
+    const fn = isReferenceToday(referenceDate) ? cachedToday : cachedPast;
+    return fn(period, key, refTs);
+  });
 }

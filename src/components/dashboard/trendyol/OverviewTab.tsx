@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import {
@@ -131,18 +132,19 @@ export function OverviewTab() {
 
   const isToday = selectedDate === todayValue && todayValue !== "";
 
+  const isletme = useTrendyolIsletme();
   const loadStats = useCallback(async () => {
     if (!selectedDate) return;
     setIsLoading(true);
     try {
       const refDate = parseDateInputValue(selectedDate).getTime();
-      const data = await getTrendyolDashboardStats(period, refDate);
+      const data = await getTrendyolDashboardStats(period, refDate, isletme);
       setStats(data);
       setLastUpdated(new Date());
     } finally {
       setIsLoading(false);
     }
-  }, [period, selectedDate]);
+  }, [period, selectedDate, isletme]);
 
   useEffect(() => {
     if (selectedDate) loadStats();

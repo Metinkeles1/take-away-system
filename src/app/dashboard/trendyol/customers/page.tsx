@@ -1,4 +1,5 @@
 "use client";
+import { useTrendyolIsletme } from "@/components/dashboard/trendyol/TrendyolBusiness";
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -88,15 +89,16 @@ export default function TrendyolCustomersPage() {
   const [data, setData] = useState<CustomerAnalytics | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedTop, setSelectedTop] = useState<TopCustomer | null>(null);
+  const isletme = useTrendyolIsletme();
 
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      setData(await getTrendyolCustomerAnalytics(period));
+      setData(await getTrendyolCustomerAnalytics(period, isletme));
     } finally {
       setIsLoading(false);
     }
-  }, [period]);
+  }, [period, isletme]);
 
   useEffect(() => {
     if (view === "analytics") load();

@@ -48,3 +48,31 @@ export async function resolveTrendyolStoreIds(): Promise<number[]> {
   );
   return [...new Set(lists.flat())];
 }
+
+// Mağaza → sahibi olan hesap (menü gibi işletme bazlı ekranlar için).
+// Hesap sırası Ayarlar'daki sıradır; aynı mağaza iki hesapta görünürse ilki alınır.
+export async function resolveTrendyolStores(): Promise<
+  Array<{ storeId: number; account: TrendyolCreds }>
+> {
+  const accounts = await getTrendyolAccounts();
+  const lists = await Promise.all(
+    accounts.map(async (a) => {
+      if (a.storeIds.length > 0) return a.storeIds;
+      try {
+        return await discoverStoreIds(a);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  const seen = new Set<number>();
+  const out: Array<{ storeId: number; account: TrendyolCreds }> = [];
+  accounts.forEach((account, i) => {
+    for (const storeId of lists[i]) {
+      if (seen.has(storeId)) continue;
+      seen.add(storeId);
+      out.push({ storeId, account });
+    }
+  });
+  return out;
+}

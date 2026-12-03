@@ -8,6 +8,7 @@
 //                       birleştirilir, createdDate desc sıralanır)
 
 import { unstable_cache } from "next/cache";
+import { trendyolScopeKey, withIsletme } from "@/lib/integrations/trendyol/scope";
 import {
   listTrendyolReviewStats,
   type TrendyolReview,
@@ -136,14 +137,18 @@ async function computeStats(): Promise<TrendyolReviewStatsResult> {
   };
 }
 
+// _scope yalnız önbellek anahtarı içindir (işletme filtresi).
 const cachedStats = unstable_cache(
-  async () => computeStats(),
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async (_scope: string) => computeStats(),
   ["trendyol-review-stats"],
   { revalidate: 300 }, // 5 dakika
 );
 
-export async function getTrendyolReviewStats(): Promise<TrendyolReviewStatsResult> {
-  return cachedStats();
+export async function getTrendyolReviewStats(
+  isletme?: string | null,
+): Promise<TrendyolReviewStatsResult> {
+  return withIsletme(isletme, () => cachedStats(trendyolScopeKey()));
 }
 
 // ─── Reviews list ──────────────────────────────────────────────────
@@ -250,12 +255,19 @@ const cachedAllReviews = unstable_cache(
 
 export async function getTrendyolReviews(
   filters: TrendyolReviewsListFilters = {},
+  isletme?: string | null,
+): Promise<TrendyolReviewsListResult> {
+  return withIsletme(isletme, () => reviewsPage(filters));
+}
+
+async function reviewsPage(
+  filters: TrendyolReviewsListFilters,
 ): Promise<TrendyolReviewsListResult> {
   const page = filters.page ?? 0;
   const size = filters.size ?? 20;
 
   // 1) Tüm yorumları cache'ten al (page-bağımsız)
-  const full = await cachedAllReviews(filterKey(filters), filters);
+  const full = await cachedAllReviews(`${filterKey(filters)}:${trendyolScopeKey()}`, filters);
 
   // 2) İstenen sayfayı dilimle
   const all = full.reviews;

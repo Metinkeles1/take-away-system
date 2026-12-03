@@ -8,6 +8,7 @@
 // Cache mantığı dashboard ile aynı: bugünü içeren period 60sn, geçmiş 10dk.
 
 import { unstable_cache } from "next/cache";
+import { trendyolScopeKey, withIsletme } from "@/lib/integrations/trendyol/scope";
 import {
   listTrendyolPackages,
   type TrendyolPackage,
@@ -282,16 +283,18 @@ function emptySales(
   };
 }
 
+// _scope yalnız önbellek anahtarı içindir (işletme filtresi).
 const cachedSales = unstable_cache(
-  async (period: AnalyticsPeriod) => computeSalesAnalytics(period),
+  async (_scope: string, period: AnalyticsPeriod) => computeSalesAnalytics(period),
   ["trendyol-sales-analytics"],
   { revalidate: 60 },
 );
 
 export async function getTrendyolSalesAnalytics(
   period: AnalyticsPeriod = "month",
+  isletme?: string | null,
 ): Promise<SalesAnalytics> {
-  return cachedSales(period);
+  return withIsletme(isletme, () => cachedSales(trendyolScopeKey(), period));
 }
 
 // ─── Customer analytics ───────────────────────────────────────────
@@ -503,13 +506,14 @@ function emptyCustomer(
 }
 
 const cachedCustomer = unstable_cache(
-  async (period: AnalyticsPeriod) => computeCustomerAnalytics(period),
+  async (_scope: string, period: AnalyticsPeriod) => computeCustomerAnalytics(period),
   ["trendyol-customer-analytics"],
   { revalidate: 60 },
 );
 
 export async function getTrendyolCustomerAnalytics(
   period: AnalyticsPeriod = "month",
+  isletme?: string | null,
 ): Promise<CustomerAnalytics> {
-  return cachedCustomer(period);
+  return withIsletme(isletme, () => cachedCustomer(trendyolScopeKey(), period));
 }
