@@ -45,7 +45,12 @@ export async function readStationConfig(): Promise<PrintStationConfig> {
   return {
     ...d,
     ...v,
-    stations: Array.isArray(v.stations) ? (v.stations as PrintStation[]) : d.stations,
+    stations: Array.isArray(v.stations)
+      ? (v.stations as PrintStation[]).map((s) => ({
+          ...s,
+          products: Array.isArray(s.products) ? s.products : [],
+        }))
+      : d.stations,
   };
 }
 
@@ -62,23 +67,26 @@ export function stationsActive(cfg: PrintStationConfig): boolean {
 
 const norm = (s: string) => s.toLocaleLowerCase("tr").replace(/[^0-9a-zçğıöşü]/g, "");
 
-type Matcher = (name: string) => string | null;
+// Eşleşen menü kategorisi + (ürünün kendisi bulunduysa) ürün id'si.
+type Match = { category: string; productId: string | null };
+type Matcher = (name: string) => Match | null;
 let matcherCache: { at: number; fn: Matcher } | null = null;
 
 async function catalogMatcher(): Promise<Matcher> {
   if (matcherCache && Date.now() - matcherCache.at < 60_000) return matcherCache.fn;
   await connectDB();
   const [products, categories] = await Promise.all([
-    ProductModel.find({}, { name: 1, category: 1 }).lean<{ name: string; category: string }[]>(),
+    ProductModel.find({}, { id: 1, name: 1, category: 1 }).lean<{ id: string; name: string; category: string }[]>(),
     getMenuCategories().catch(() => []),
   ]);
-  const exact = new Map<string, string>();
-  const partial: { n: string; category: string }[] = [];
+  const exact = new Map<string, Match>();
+  const partial: { n: string; m: Match }[] = [];
   for (const p of products) {
     const n = norm(p.name ?? "");
     if (!n) continue;
-    if (!exact.has(n)) exact.set(n, p.category);
-    if (n.length >= 4) partial.push({ n, category: p.category });
+    const m: Match = { category: p.category, productId: p.id ?? null };
+    if (!exact.has(n)) exact.set(n, m);
+    if (n.length >= 4) partial.push({ n, m });
   }
   partial.sort((a, b) => b.n.length - a.n.length);
   const catKeys = categories
@@ -86,14 +94,14 @@ async function catalogMatcher(): Promise<Matcher> {
     .filter((c) => c.n.length >= 3)
     .sort((a, b) => b.n.length - a.n.length);
 
+  const catMatch = (value?: string): Match | null => (value ? { category: value, productId: null } : null);
   const fn: Matcher = (name) => {
     const n = norm(name);
     if (!n) return null;
     return (
       exact.get(n) ??
-      partial.find((p) => n.includes(p.n))?.category ??
-      catKeys.find((c) => n.includes(c.n))?.value ??
-      null
+      partial.find((p) => n.includes(p.n))?.m ??
+      catMatch(catKeys.find((c) => n.includes(c.n))?.value)
     );
   };
   matcherCache = { at: Date.now(), fn };
@@ -103,7 +111,8 @@ async function catalogMatcher(): Promise<Matcher> {
 // ─── Bölme + kuyruk ─────────────────────────────────────────────────────────
 
 // category: null = bilinmiyor (menüde bulunamadı) → yedek istasyon.
-type RoutedItem = { category: string | null; ticket: StationTicketItem };
+// productId: tek tek ürüne atanmış istasyon varsa kategoriden önce gelir.
+type RoutedItem = { category: string | null; productId: string | null; ticket: StationTicketItem };
 
 async function queueStationTickets(
   cfg: PrintStationConfig,
@@ -113,10 +122,14 @@ async function queueStationTickets(
 ): Promise<number> {
   const stationOf = new Map<string, string>();
   for (const s of cfg.stations) for (const c of s.categories) stationOf.set(c, s.id);
+  const productStation = new Map<string, string>();
+  for (const s of cfg.stations) for (const p of s.products ?? []) productStation.set(p, s.id);
 
   const byStation = new Map<string, StationTicketItem[]>();
   for (const it of items) {
-    const sid = it.category === null ? cfg.fallbackStationId : stationOf.get(it.category);
+    const sid =
+      (it.productId ? productStation.get(it.productId) : undefined) ??
+      (it.category === null ? cfg.fallbackStationId : stationOf.get(it.category));
     if (!sid) continue; // istasyonu olmayan kategori (içecek, tatlı…) → yalnız kasa fişi
     const ticket = it.category === null ? { ...it.ticket, unmatched: true } : it.ticket;
     byStation.set(sid, [...(byStation.get(sid) ?? []), ticket]);
@@ -162,10 +175,11 @@ function recentEnough(cfg: PrintStationConfig, at: Date): boolean {
   return at.getTime() >= since;
 }
 
-function panelItem(it: OrderItem, category: string | null): RoutedItem {
+function panelItem(it: OrderItem, m: { category: string | null; productId: string | null }): RoutedItem {
   const portion = it.portion && it.portion.size !== "full" ? ` (${it.portion.label})` : "";
   return {
-    category,
+    category: m.category,
+    productId: m.productId,
     ticket: {
       qty: String(it.quantity ?? 1),
       name: `${it.product?.name ?? "Ürün"}${portion}`,
@@ -190,7 +204,9 @@ export async function queueOrderStations(orderId: string, reprint = false): Prom
     cfg,
     reprint ? `order-${orderId}-r${Date.now()}` : `order-${orderId}`,
     { source: "PANEL", number: String(doc.orderNumber), createdAt: doc.createdAt ?? new Date(), notes: doc.notes },
-    (doc.items ?? []).map((it) => panelItem(it, it.product?.category ?? null)),
+    (doc.items ?? []).map((it) =>
+      panelItem(it, { category: it.product?.category ?? null, productId: it.product?.id ?? null }),
+    ),
   );
 }
 
@@ -204,8 +220,10 @@ export async function queueTrendyolStations(
   const match = await catalogMatcher();
   const items: RoutedItem[] = p.lines.map((line) => {
     const c = lineCustomization(line);
+    const m = match(line.name);
     return {
-      category: match(line.name),
+      category: m?.category ?? null,
+      productId: m?.productId ?? null,
       ticket: {
         qty: String(line.items?.length || 1),
         name: line.name,
@@ -247,7 +265,10 @@ export async function queueYemeksepetiStations(orderIds: string[]): Promise<void
       cfg,
       `ys-${d.orderId}`,
       { source: "YEMEKSEPETİ", number: o.orderCode ?? String(o.orderNumber), createdAt: o.createdAt, notes: o.notes },
-      o.items.map((it) => panelItem(it, match(it.product.name))),
+      o.items.map((it) => {
+        const m = match(it.product.name);
+        return panelItem(it, { category: m?.category ?? null, productId: m?.productId ?? null });
+      }),
     );
   }
 }

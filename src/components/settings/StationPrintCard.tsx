@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChefHat, Loader2, Plus, Printer, Trash2 } from "lucide-react";
+import { Check, ChefHat, Loader2, Plus, Printer, Trash2, X } from "lucide-react";
 
 import {
   getStationSettings,
@@ -98,13 +98,32 @@ export function StationPrintCard() {
       ),
     });
 
+  // Tek tek ürün: yalnız bir istasyonda (seçilince diğerinden çıkar).
+  const toggleProduct = (id: string, productId: string) =>
+    setDraft({
+      ...draft,
+      stations: draft.stations.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              products: s.products.includes(productId)
+                ? s.products.filter((p) => p !== productId)
+                : [...s.products, productId],
+            }
+          : { ...s, products: s.products.filter((p) => p !== productId) },
+      ),
+    });
+
   const addStation = () => {
     const used = new Set(draft.stations.map((s) => s.id));
     let n = draft.stations.length + 1;
     while (used.has(`st${n}`)) n++;
     setDraft({
       ...draft,
-      stations: [...draft.stations, { id: `st${n}`, name: "", categories: [], deviceId: "", printerName: "" }],
+      stations: [
+        ...draft.stations,
+        { id: `st${n}`, name: "", categories: [], products: [], deviceId: "", printerName: "" },
+      ],
     });
   };
 
@@ -116,6 +135,8 @@ export function StationPrintCard() {
     });
 
   const ownerOf = new Map(draft.stations.flatMap((s) => s.categories.map((c) => [c, s.name || "?"] as const)));
+  const productOwner = new Map(draft.stations.flatMap((s) => s.products.map((p) => [p, s.name || "?"] as const)));
+  const productName = new Map(data.products.map((p) => [p.id, p.name]));
   const ready = draft.stations.filter((s) => s.deviceId).length;
   const savedIds = new Set(data.config.stations.map((s) => s.id));
 
@@ -218,6 +239,51 @@ export function StationPrintCard() {
                         </button>
                       );
                     })}
+                  </div>
+
+                  <p className="mb-1.5 text-xs text-muted-foreground">
+                    Tek tek ürünler (kategorisi seçili olmasa da buraya gelir, ör. yalnız Künefe)
+                  </p>
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                    {s.products.map((pid) => (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => toggleProduct(s.id, pid)}
+                        className="inline-flex items-center gap-1 rounded-full border border-orange-500 bg-orange-500 px-3 py-1 text-xs font-medium text-white"
+                        aria-label={`${productName.get(pid) ?? "Ürün"} çıkar`}
+                      >
+                        {productName.get(pid) ?? "Silinmiş ürün"}
+                        <X className="h-3 w-3" />
+                      </button>
+                    ))}
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && toggleProduct(s.id, e.target.value)}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                      aria-label={`${s.name} ürün ekle`}
+                    >
+                      <option value="">+ Ürün ekle…</option>
+                      {data.categories.map((c) => {
+                        const list = data.products.filter(
+                          (p) => p.category === c.value && !s.products.includes(p.id),
+                        );
+                        if (!list.length) return null;
+                        return (
+                          <optgroup key={c.value} label={c.label}>
+                            {list.map((p) => {
+                              const other = productOwner.get(p.id);
+                              return (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                  {other ? ` (şu an: ${other})` : ""}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        );
+                      })}
+                    </select>
                   </div>
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

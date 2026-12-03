@@ -7,6 +7,9 @@ export interface PrintStation {
   id: string;
   name: string; // fişin en üstünde yazar: "OCAKBAŞI"
   categories: string[]; // menü kategorisi value'ları (bir kategori yalnız bir istasyonda)
+  // Tek tek ürünler (ürün id). Kategorisinden bağımsız bu istasyona gider —
+  // ör. Tatlı kategorisinden yalnız Künefe fırına. Bir ürün yalnız bir istasyonda.
+  products: string[];
   deviceId: string; // basacak bilgisayar ("" = ayarlanmadı → fiş çıkmaz)
   printerName: string; // o bilgisayardaki yazıcı ("" = bilgisayarın kendi seçtiği)
 }
@@ -28,8 +31,8 @@ export function defaultStationConfig(): PrintStationConfig {
     enabledAt: new Date(0).toISOString(),
     fallbackStationId: "ocak",
     stations: [
-      { id: "ocak", name: "Ocakbaşı", categories: ["kebap", "durum"], deviceId: "", printerName: "" },
-      { id: "firin", name: "Fırın", categories: ["pide", "lahmacun"], deviceId: "", printerName: "" },
+      { id: "ocak", name: "Ocakbaşı", categories: ["kebap", "durum"], products: [], deviceId: "", printerName: "" },
+      { id: "firin", name: "Fırın", categories: ["pide", "lahmacun"], products: [], deviceId: "", printerName: "" },
     ],
   };
 }

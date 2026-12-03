@@ -3,6 +3,7 @@
 import { getMenuCategories } from "@/actions/menuCategories";
 import { listPrintAgentDevices, queuePanelReceipt } from "@/lib/printAgent/agent";
 import { getOrderById } from "@/actions/orders";
+import { getProducts } from "@/actions/products";
 import { getOpenAccountsByPhone, openAccountsExcluding } from "@/lib/orders/openAccounts";
 import { AGENT_ONLINE_MS } from "@/lib/printAgent/constants";
 import {
@@ -26,20 +27,23 @@ export type StationSettings = {
   config: PrintStationConfig;
   devices: StationDeviceRow[];
   categories: MenuCategory[];
+  products: { id: string; name: string; category: string }[];
 };
 
 type Result = { ok: boolean; error?: string };
 
 export async function getStationSettings(): Promise<StationSettings> {
-  const [config, devices, categories] = await Promise.all([
+  const [config, devices, categories, products] = await Promise.all([
     readStationConfig(),
     listPrintAgentDevices(),
     getMenuCategories().catch(() => []),
+    getProducts().catch(() => []),
   ]);
   const now = Date.now();
   return {
     config,
     categories,
+    products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
     devices: devices
       .filter((d) => !d.uninstallRequestedAt)
       .map((d) => ({
@@ -61,6 +65,7 @@ export async function saveStationSettings(input: PrintStationConfig): Promise<Re
     const knownDevices = new Set((await listPrintAgentDevices()).map((d) => d.deviceId));
     const seenIds = new Set<string>();
     const seenCats = new Set<string>();
+    const seenProducts = new Set<string>();
     const stations: PrintStation[] = [];
     for (const s of input.stations) {
       const name = String(s.name ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
@@ -73,10 +78,17 @@ export async function saveStationSettings(input: PrintStationConfig): Promise<Re
         .map(String)
         .filter((c) => c && !seenCats.has(c));
       categories.forEach((c) => seenCats.add(c));
+      // Tek tek ürünler de yalnız bir istasyonda.
+      const products = (Array.isArray(s.products) ? s.products : [])
+        .map(String)
+        .filter((p) => p && !seenProducts.has(p))
+        .slice(0, 200);
+      products.forEach((p) => seenProducts.add(p));
       stations.push({
         id,
         name,
         categories,
+        products,
         deviceId: knownDevices.has(s.deviceId) ? s.deviceId : "",
         printerName: String(s.printerName ?? "").slice(0, 120),
       });
