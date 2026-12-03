@@ -291,11 +291,18 @@ export function buildStationTicket(
   stationName: string,
   order: StationTicketOrder,
   items: StationTicketItem[],
-  others: { name: string; count: number }[],
+  others: { name: string; items: StationTicketItem[] }[],
 ): ReceiptLine[] {
   const out: ReceiptLine[] = [];
   out.push({ k: "t", x: stationName.toLocaleUpperCase("tr"), s: 4, b: true, a: "c" });
   out.push({ k: "t", x: order.source, s: 1, b: true, a: "c" });
+  out.push({ k: "hr" });
+  // Usta ilk bakışta bilsin: başka istasyonu bekleyecek mi, hemen mi çıkacak.
+  const tr = (s: string) => s.toLocaleUpperCase("tr");
+  const banner = others.length
+    ? `${others.map((o) => tr(o.name)).join(" + ")} İLE BİRLİKTE`
+    : `SADECE ${tr(stationName)} - HEMEN`;
+  out.push({ k: "t", x: banner, s: 2, b: true, a: "c", box: true });
   out.push({ k: "hr" });
   out.push({ k: "r", l: `Sipariş #${order.number}`, r: clock(order.createdAt), s: 2, b: true });
   out.push({ k: "hr" });
@@ -313,9 +320,12 @@ export function buildStationTicket(
     out.push({ k: "t", x: order.notes, s: 2, b: true });
     out.push({ k: "hr" });
   }
+  // Diğer istasyonların ürünleri küçük yazıyla: bilgi için, usta hazırlamaz.
   for (const o of others) {
-    out.push({ k: "t", x: `+ ${o.name}: ${o.count} ürün daha var`, s: 1, b: true, a: "c" });
+    out.push({ k: "t", x: `Birlikte çıkacak (${o.name}):`, s: 1, b: true });
+    for (const it of o.items) out.push({ k: "t", x: `  ${it.qty} x ${it.name}`, s: 1 });
   }
+  if (others.length) out.push({ k: "hr" });
   out.push({ k: "sp" });
   return out;
 }

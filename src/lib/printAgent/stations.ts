@@ -142,7 +142,7 @@ async function queueStationTickets(
     if (!own?.length || !s.deviceId) continue;
     const others = cfg.stations
       .filter((o) => o.id !== s.id && (byStation.get(o.id)?.length ?? 0) > 0)
-      .map((o) => ({ name: o.name, count: byStation.get(o.id)!.length }));
+      .map((o) => ({ name: o.name, items: byStation.get(o.id)! }));
     try {
       const r = await TrendyolAutoJobModel.updateOne(
         { packageId: `${key}:st:${s.id}` },
