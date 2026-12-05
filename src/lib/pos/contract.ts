@@ -33,7 +33,7 @@ export interface PosTicket {
 }
 
 // Masanın fiş BASMAYAN istasyonlarda (Izgara…) hâlâ hazırlanan ürünleri.
-// Sipariş fişinin altına "Birlikte çıkacak" diye basılır: lahmacun kebabı bekler.
+// Sipariş fişinin altına "IZGARAYI BEKLE" kutusuyla basılır: lahmacun kebabı bekler.
 export interface PosTogetherGroup {
   ad: string; // "Izgara"
   kalemler: PosTicketItem[];
