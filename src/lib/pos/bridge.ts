@@ -44,12 +44,19 @@ export async function queuePosTickets(req: PosTicketRequest): Promise<PosQueueRe
       result.atlanan.push(t.istasyonId);
       continue;
     }
-    // Aynı gönderimdeki diğer istasyonların siparişi (yalnız sipariş fişlerinde).
+    // Birlikte çıkacaklar (yalnız sipariş fişlerinde): aynı gönderimdeki diğer
+    // fişli istasyonların siparişi + POS'un bildirdiği fişsiz istasyon ürünleri
+    // (Izgara'daki kebap → lahmacun onu bekler).
     const isOrder = (k: string) => k === "siparis" || k === "ek";
     const others = isOrder(t.tur)
-      ? req.fisler
-          .filter((o) => o !== t && isOrder(o.tur) && printable.has(o.istasyonId))
-          .map((o) => ({ name: printable.get(o.istasyonId)!.ad, items: o.kalemler }))
+      ? [
+          ...req.fisler
+            .filter((o) => o !== t && isOrder(o.tur) && printable.has(o.istasyonId))
+            .map((o) => ({ name: printable.get(o.istasyonId)!.ad, items: o.kalemler })),
+          ...(req.birlikte ?? [])
+            .filter((g) => g.ad.toLocaleLowerCase("tr") !== s.name.toLocaleLowerCase("tr"))
+            .map((g) => ({ name: g.ad, items: g.kalemler })),
+        ]
       : [];
     try {
       const r = await TrendyolAutoJobModel.updateOne(

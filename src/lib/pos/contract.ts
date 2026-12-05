@@ -19,7 +19,8 @@ export type PosTicketKind = "siparis" | "ek" | "iptal" | "degisiklik";
 
 export interface PosTicketItem {
   adet: number;
-  ad: string; // "Lahmacun (1,5 Porsiyon)"
+  ad: string; // "Lahmacun"
+  porsiyon?: string; // "1,5 Porsiyon" · "Yarım" — adın altına ayrı satır (eski POS adın içinde yollar)
   notlar: string[]; // "Acılı", "Soğansız" …
   kaynak?: string; // birleştirilen masadan geldiyse o masanın adı
 }
@@ -31,6 +32,13 @@ export interface PosTicket {
   yeni?: PosTicketItem[]; // yalnız değişiklikte: YENİ hali
 }
 
+// Masanın fiş BASMAYAN istasyonlarda (Izgara…) hâlâ hazırlanan ürünleri.
+// Sipariş fişinin altına "Birlikte çıkacak" diye basılır: lahmacun kebabı bekler.
+export interface PosTogetherGroup {
+  ad: string; // "Izgara"
+  kalemler: PosTicketItem[];
+}
+
 export interface PosTicketRequest {
   // Tekrar gelen istek (internet takıldı, POS yeniden denedi) ikinci kez basılmasın.
   anahtar: string;
@@ -38,6 +46,7 @@ export interface PosTicketRequest {
   masa: string; // "Masa İÇ4" · "Gel-Al Ahmet"
   zaman: string; // ISO
   fisler: PosTicket[];
+  birlikte?: PosTogetherGroup[]; // eski POS göndermez
 }
 
 // ─── POST /api/pos/fis cevabı ────────────────────────────────────────────────
@@ -59,7 +68,8 @@ function parseItem(v: unknown): PosTicketItem | null {
   if (!ad || !Number.isFinite(adet) || adet <= 0 || adet > 999) return null;
   const notlar = Array.isArray(o?.notlar) ? o.notlar.map((n) => str(n, 120)).filter(Boolean).slice(0, 20) : [];
   const kaynak = str(o?.kaynak, 40) || undefined;
-  return { adet, ad, notlar, kaynak };
+  const porsiyon = str(o?.porsiyon, 30) || undefined;
+  return { adet, ad, notlar, kaynak, ...(porsiyon ? { porsiyon } : {}) };
 }
 
 function parseItems(v: unknown): PosTicketItem[] | null {
@@ -87,5 +97,21 @@ export function parsePosTicketRequest(v: unknown): PosTicketRequest | null {
     if (yeni === null) return null;
     fisler.push({ istasyonId, tur, kalemler, ...(yeni ? { yeni } : {}) });
   }
-  return { anahtar, kaynak, masa, zaman: zaman.toISOString(), fisler };
+  // Bilgi amaçlı: bozuk grup tüm fişi düşürmez, yalnız atlanır.
+  const birlikte: PosTogetherGroup[] = [];
+  if (Array.isArray(o?.birlikte)) {
+    for (const g of (o.birlikte as Record<string, unknown>[]).slice(0, 10)) {
+      const ad = str(g?.ad, 60);
+      const kalemler = parseItems(g?.kalemler);
+      if (ad && kalemler) birlikte.push({ ad, kalemler });
+    }
+  }
+  return {
+    anahtar,
+    kaynak,
+    masa,
+    zaman: zaman.toISOString(),
+    fisler,
+    ...(birlikte.length ? { birlikte } : {}),
+  };
 }
