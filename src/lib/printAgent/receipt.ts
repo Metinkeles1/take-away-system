@@ -293,40 +293,45 @@ export function buildStationTicket(
   items: StationTicketItem[],
   others: { name: string; items: StationTicketItem[] }[],
 ): ReceiptLine[] {
-  const out: ReceiptLine[] = [];
-  out.push({ k: "t", x: stationName.toLocaleUpperCase("tr"), s: 4, b: true, a: "c" });
-  out.push({ k: "t", x: order.source, s: 1, b: true, a: "c" });
-  out.push({ k: "hr" });
+  // Salon POS fişiyle aynı dil: usta tezgâhtan, uzaktan okur → önem sırası
+  // boyuta yansır. pt = tam punto; eski kasa programı s'ye düşer.
+  const tr = (x: string) => x.toLocaleUpperCase("tr");
+  const out: ReceiptLine[] = [
+    { k: "t", x: `${tr(stationName)} · ${order.source}`, s: 1, pt: 10, b: true, a: "c" },
+    { k: "r", l: `#${order.number}`, r: clock(order.createdAt), s: 4, pt: 22, b: true },
+  ];
   // Usta ilk bakışta bilsin: başka istasyonu bekleyecek mi, hemen mi çıkacak.
-  const tr = (s: string) => s.toLocaleUpperCase("tr");
   const banner = others.length
     ? `${others.map((o) => tr(o.name)).join(" + ")} İLE BİRLİKTE`
     : `SADECE ${tr(stationName)} - HEMEN`;
-  out.push({ k: "t", x: banner, s: 2, b: true, a: "c", box: true });
-  out.push({ k: "hr" });
-  out.push({ k: "r", l: `Sipariş #${order.number}`, r: clock(order.createdAt), s: 2, b: true });
-  out.push({ k: "hr" });
+  out.push({ k: "t", x: banner, s: 2, pt: 13, b: true, a: "c", box: true });
+  out.push({ k: "sp", h: 4 });
 
-  for (const it of items) {
-    out.push({ k: "t", x: `${it.qty} x ${it.name}${it.unmatched ? " (?)" : ""}`, s: 3, b: true });
-    for (const d of it.details) out.push({ k: "t", x: `   • ${d}`, s: 2 });
-    for (const r of it.removed) out.push({ k: "t", x: `   – ${r} İSTEMİYOR`, s: 2, b: true });
-    if (it.note) out.push({ k: "t", x: `   Not: ${it.note}`, s: 2, b: true });
-  }
-  out.push({ k: "hr" });
+  // Ürünler arası ince kesik çizgi: her ürün ayrı blok okunur.
+  items.forEach((it, i) => {
+    if (i) out.push({ k: "hr" });
+    out.push({ k: "t", x: `${it.qty} x ${it.name}${it.unmatched ? " (?)" : ""}`, s: 3, pt: 18, b: true });
+    for (const d of it.details) out.push({ k: "t", x: `   • ${d}`, s: 2, pt: 14, b: true });
+    for (const r of it.removed) out.push({ k: "t", x: `   – ${r} İSTEMİYOR`, s: 2, pt: 14, b: true });
+    if (it.note) out.push({ k: "t", x: `   Not: ${it.note}`, s: 2, pt: 14, b: true });
+  });
 
   if (order.notes) {
-    out.push({ k: "t", x: "MÜŞTERİ NOTU:", s: 1, b: true });
-    out.push({ k: "t", x: order.notes, s: 2, b: true });
-    out.push({ k: "hr" });
+    out.push({ k: "hr", solid: true });
+    out.push({ k: "t", x: "MÜŞTERİ NOTU:", s: 1, pt: 11, b: true });
+    out.push({ k: "t", x: order.notes, s: 2, pt: 14, b: true });
   }
-  // Diğer istasyonların ürünleri küçük yazıyla: bilgi için, usta hazırlamaz.
-  for (const o of others) {
-    out.push({ k: "t", x: `Birlikte çıkacak (${o.name}):`, s: 1, b: true });
-    for (const it of o.items) out.push({ k: "t", x: `  ${it.qty} x ${it.name}`, s: 1 });
+
+  // Bekleyeceği istasyon(lar): kutu + ürünleri ortada. Usta hazırlamaz, bekler.
+  if (others.length) {
+    out.push({ k: "sp", h: 4 }, { k: "hr", solid: true, w: 2 });
+    out.push({ k: "t", x: `BEKLE: ${others.map((o) => tr(o.name)).join(" + ")}`, s: 2, pt: 14, b: true, a: "c", box: true });
+    for (const o of others) {
+      if (others.length > 1) out.push({ k: "t", x: `${o.name}:`, s: 1, pt: 11, b: true, a: "c" });
+      for (const it of o.items) out.push({ k: "t", x: `${it.qty} x ${it.name}`, s: 2, pt: 13, b: true, a: "c" });
+    }
   }
-  if (others.length) out.push({ k: "hr" });
-  out.push({ k: "sp" });
+  out.push({ k: "sp", h: 10 });
   return out;
 }
 

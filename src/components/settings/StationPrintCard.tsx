@@ -293,7 +293,7 @@ export function StationPrintCard() {
                       className={selectCls}
                       aria-label={`${s.name} bilgisayar`}
                     >
-                      <option value="">Bilgisayar seçin…</option>
+                      <option value="">Fiş basmasın (yalnız bilgi)</option>
                       {data.devices.map((d) => (
                         <option key={d.deviceId} value={d.deviceId}>
                           {d.host}
@@ -336,6 +336,12 @@ export function StationPrintCard() {
                       Deneme fişi
                     </Button>
                   </div>
+                  {!s.deviceId && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Bu istasyon fiş basmaz; ürünleri diğer istasyonların fişinde “BEKLE” kutusunda
+                      görünür; usta kendi ürününü onlarla birlikte çıkacak şekilde hazırlar.
+                    </p>
+                  )}
                   {s.deviceId && !s.printerName && (
                     <p className="mt-2 text-xs text-amber-700">
                       Yazıcı “otomatik” kalırsa bu fiş kasa fişiyle aynı yazıcıdan çıkabilir. Bu
