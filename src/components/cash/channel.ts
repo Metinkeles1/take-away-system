@@ -24,6 +24,11 @@ export const CASH_CHANNEL: Record<CashSource, { short: string; name: string; chi
     name: "Kendi sipariş",
     chip: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
   },
+  collection: {
+    short: "Tahsilat",
+    name: "Açık hesap tahsilatı",
+    chip: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  },
 };
 
-export const CASH_CHANNEL_ORDER: CashSource[] = ["manual", "trendyol", "yemeksepeti", "migros"];
+export const CASH_CHANNEL_ORDER: CashSource[] = ["manual", "collection", "trendyol", "yemeksepeti", "migros"];

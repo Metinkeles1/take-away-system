@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import {
-  setOrderPaymentStatus,
-  settleCustomerOpenAccounts,
-  updateOrderStatus,
-} from "@/actions/orders";
+import { revalidatePath } from "next/cache";
+import { setOrderPaymentStatus, updateOrderStatus } from "@/actions/orders";
+import { collectAtDoor } from "@/lib/orders/collections";
+import { notifyOrdersChanged } from "@/lib/pusher/server";
 
 // Kurye "Teslim Et" için özel endpoint. Kurye sayfası bu isteği BEKLER; başarılı
 // yanıt alınca WhatsApp'ı açar. Böylece durum güvenilir biçimde "delivered" yazılır.
@@ -12,8 +11,9 @@ import {
 //
 // openAccount=true: kurye kapıda ödeme alamadı → sipariş teslim edilir AMA "açık
 // hesap" (ödenmedi) olarak işaretlenir; /open-accounts sayfasından sonra tahsil edilir.
-// settleOpenAccounts=true: kurye kapıda eski borçları da tahsil etti → bu müşterinin
-// TÜM açık hesapları kapatılır. openAccount ile birlikte gelmez (çelişki: ödeme yok).
+// Aksi halde ödeme alındı demektir: sipariş zaten açık hesaptaysa (tahsil için
+// tekrar kuryeye verilmişse) kapanır; settleOpenAccounts=true ise müşterinin TÜM
+// açık hesapları kapanır. İkisi de kurye adıyla tahsilat kaydına yazılır.
 export async function POST(req: Request) {
   try {
     const { id, openAccount, settleOpenAccounts, courier } = (await req.json()) as {
@@ -30,9 +30,13 @@ export async function POST(req: Request) {
     if (res.ok && openAccount) {
       const acc = await setOrderPaymentStatus(id, "open");
       if (!acc.ok) return NextResponse.json(acc, { status: 400 });
-    } else if (res.ok && settleOpenAccounts) {
-      const acc = await settleCustomerOpenAccounts(id);
+    } else if (res.ok) {
+      const acc = await collectAtDoor({ orderId: id, courier, includeOld: !!settleOpenAccounts });
       if (!acc.ok) return NextResponse.json(acc, { status: 400 });
+      if (acc.applied > 0) {
+        revalidatePath("/open-accounts");
+        await notifyOrdersChanged("payment-changed");
+      }
     }
     return NextResponse.json(res, { status: res.ok ? 200 : 400 });
   } catch (err) {

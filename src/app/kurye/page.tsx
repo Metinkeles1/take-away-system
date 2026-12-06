@@ -52,6 +52,12 @@ import { getActiveCouriers, type Courier } from "@/actions/couriers";
 import { type ShopLocation, type ShopIban } from "@/actions/settings";
 import { setOrderPaymentMethod, setOrderPaymentSplit } from "@/actions/orders";
 import { SplitPaymentSheet } from "@/components/kurye/SplitPaymentSheet";
+import {
+  CollectionTaskSheet,
+  CollectionTaskStrip,
+  visibleCollectionTasks,
+} from "@/components/kurye/CollectionTasks";
+import type { CollectionTaskView } from "@/types";
 import { subscribeOrders } from "@/lib/pusher/client";
 import { useTrendyolAutoSync } from "@/hooks/useTrendyolAutoSync";
 import { orderPriority, type PriorityLevel } from "@/lib/operations";
@@ -560,6 +566,10 @@ export default function KuryePage() {
   // Pazaryeri siparişleri (Trendyol + Yemeksepeti) — load() ile gelir. Trendyol
   // deposunu "çek"/otomatik çekme, Yemeksepeti'yi kasadaki eklenti doldurur.
   const [trendyolOrders, setTrendyolOrders] = useState<Order[]>([]);
+  // Sadece tahsilat görevleri (panel "Kuryeyle tahsil et" dedi) — sipariş değil.
+  const [collectionTasks, setCollectionTasks] = useState<CollectionTaskView[]>([]);
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const [collectionMsg, setCollectionMsg] = useState<string | null>(null);
   useTrendyolAutoSync();
   const [trendyolError, setTrendyolError] = useState<string | null>(null);
   // Elle "Yenile" basılınca ikon dönsün diye ayrı bayrak. load() arka plan
@@ -607,9 +617,11 @@ export default function KuryePage() {
         shopIban: iban,
         deliveryTargetMin: target,
         courierCallEnabled: callOn,
+        collectionTasks: tasks,
       } = (await res.json()) as Awaited<ReturnType<typeof getCourierBoard>>;
       if (req < appliedSeq.current) return;
       appliedSeq.current = req;
+      setCollectionTasks(tasks ?? []);
       if (seq === mutationSeq.current && pendingMutations.current === 0) {
         setOrders(data);
         // Trendyol siparişleri artık paylaşımlı depodan gelir → her kuryenin
@@ -1486,6 +1498,32 @@ export default function KuryePage() {
         onChangeCourier={changeCourier}
       />
       <CourierCallOverlay push={push} />
+
+      {/* Sadece tahsilat görevleri — mor şerit, dokununca görev kartı açılır. */}
+      {activeTab === "mine" && (
+        <CollectionTaskStrip
+          tasks={visibleCollectionTasks(collectionTasks, courier, multiCourierMode)}
+          onOpen={(t) => setOpenTaskId(t.id)}
+        />
+      )}
+      {collectionMsg && (
+        <div className="mx-auto mt-2 w-full max-w-md px-4">
+          <p className="rounded-xl bg-emerald-600 px-3 py-2 text-center text-sm font-bold text-white shadow-sm">
+            {collectionMsg}
+          </p>
+        </div>
+      )}
+      <CollectionTaskSheet
+        task={collectionTasks.find((t) => t.id === openTaskId) ?? null}
+        courier={courier}
+        onClose={() => setOpenTaskId(null)}
+        onDone={(msg, close) => {
+          if (close) setOpenTaskId(null);
+          setCollectionMsg(msg);
+          setTimeout(() => setCollectionMsg(null), 3500);
+          void load();
+        }}
+      />
 
       {/* Trendyol çekme geri bildirimi — hata veya "sipariş yok" bilgisi. */}
       {activeTab === "mine" && trendyolError && (

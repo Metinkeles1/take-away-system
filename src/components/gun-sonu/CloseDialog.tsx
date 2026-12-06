@@ -40,7 +40,8 @@ interface Props {
 // Günü kapatma akışı: isteğe bağlı kasa sayımı → fiş önizleme → kapat (+yazdır).
 export function CloseDialog({ open, onOpenChange, report, closed, busy, count, onCountChange, onConfirm }: Props) {
   const localPayments: Record<string, number> = {};
-  for (const r of report.localPaymentBreakdown) localPayments[r.key] = r.amount;
+  // Yeni raporlarda açık hesap düzeltmeli beklenen tutar; eski kayıtlarda satış kırılımı.
+  for (const r of report.cashExpectedBreakdown ?? report.localPaymentBreakdown) localPayments[r.key] = r.amount;
   // Yemeksepeti kapıda ödemeleri (nakit / kapıda kart) kasaya TAM tutarıyla girer;
   // kesintisi Yemeksepeti'nin yatıracağından düşülür → kasa sayımı bunları bekler.
   // Trendyol kapıda nakit / kart da aynı: kasaya tam tutarıyla girer.
@@ -88,6 +89,8 @@ export function CloseDialog({ open, onOpenChange, report, closed, busy, count, o
                 localPayments={localPayments}
                 ysDoor={ysDoor}
                 tyDoor={tyDoor}
+                accountCollections={report.accountCollections}
+                openUnpaidToday={report.openUnpaidToday}
                 closed={closed}
                 disabled={busy}
                 onRemove={() => onCountChange({ ...count, show: false })}

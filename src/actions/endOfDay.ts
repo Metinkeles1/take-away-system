@@ -187,6 +187,19 @@ export interface EndOfDayReport {
   // Yöntem bazında YEREL kırılım (Trendyol HARİÇ) — kasa sayımı mutabakatı için.
   // paymentBreakdown'a Trendyol merge edildiği için ayrı tutulur.
   localPaymentBreakdown: EndOfDayBreakdownRow[];
+  // Kasa sayımında BEKLENEN yerel tutar, yönteme göre. localPaymentBreakdown'dan
+  // farkı: bugün açık hesaba yazılıp ödenmeyen kısım düşülür, bugün tahsil edilen
+  // açık hesaplar (hangi gün açılmış olursa olsun) eklenir. Eski snapshot'larda yok.
+  cashExpectedBreakdown?: EndOfDayBreakdownRow[];
+  // Bugün tahsil edilen açık hesaplar (kasa sayımı bilgi satırı için).
+  accountCollections?: {
+    count: number;
+    total: number;
+    byMethod: Record<string, number>;
+    courierTotal: number; // bunun kuryenin kapıda aldığı kısmı
+  };
+  // Bugün açılıp hâlâ ödenmemiş açık hesap tutarı (kasada beklenmez).
+  openUnpaidToday?: number;
   // Yöntem bazında YALNIZ Trendyol kırılımı — ödeme defterinde "Kendi vs Trendyol"
   // kolonlarını ayrı göstermek için. Trendyol okunamadıysa boş dizi.
   trendyolPaymentBreakdown: EndOfDayBreakdownRow[];
@@ -279,6 +292,7 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
         paymentStatus: 1,
         "payment.method": 1,
         "payment.split": 1,
+        "payments.amount": 1,
         courier: 1,
         createdAt: 1,
       })
@@ -324,8 +338,32 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     return null;
   });
 
+  // Bugün yapılan açık hesap tahsilatları — sipariş hangi gün açılmış olursa
+  // olsun, para bugün kasaya girdi. Tahsilat kayıtları (payments[].at) okunur.
+  const collectionDocs = await OrderModel.find({
+    "payments.at": { $gte: start, $lt: end },
+    status: { $ne: "cancelled" },
+  })
+    .select({ payments: 1 })
+    .lean<{ payments?: { amount?: number; method?: string; at?: Date; courier?: string }[] }[]>();
+  const accountCollections = { count: 0, total: 0, byMethod: {} as Record<string, number>, courierTotal: 0 };
+  for (const d of collectionDocs) {
+    for (const p of d.payments ?? []) {
+      if (!p.at || p.at < start || p.at >= end || !p.method) continue;
+      const amt = p.amount ?? 0;
+      accountCollections.count++;
+      accountCollections.total += amt;
+      accountCollections.byMethod[p.method] = (accountCollections.byMethod[p.method] ?? 0) + amt;
+      if (p.courier) accountCollections.courierTotal += amt;
+    }
+  }
+
   const paymentMap: Record<string, EndOfDayBreakdownRow> = {};
   for (const k of PAYMENT_KEYS) paymentMap[k] = { key: k, count: 0, amount: 0 };
+  // Kasa sayımı için beklenen yerel tutar: yalnız normal ödenen (açık hesaba hiç
+  // yazılmamış) siparişler + bugünkü tahsilatlar.
+  const cashExpectedMap: Record<string, number> = { ...accountCollections.byMethod };
+  let openUnpaidToday = 0;
   const sourceMap: Record<string, EndOfDayBreakdownRow> = {};
   for (const k of SOURCE_KEYS) sourceMap[k] = { key: k, count: 0, amount: 0 };
 
@@ -359,7 +397,16 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     const method = o.payment?.method as PaymentKey | undefined;
     // Bölünmüş ödeme (300 nakit + 100 kart) her yönteme kendi payı kadar yazılır;
     // sipariş her yöntemin adedinde bir kez sayılır.
+    // Açık hesap kökenli sipariş: hâlâ açık ya da tahsilat kaydı var. Parası
+    // sipariş üzerinden değil, tahsilat kayıtlarından (yukarıda) beklenir.
+    const ledger = (o as { payments?: { amount?: number }[] }).payments ?? [];
+    const viaAccount = o.paymentStatus === "open" || ledger.length > 0;
+    if (o.paymentStatus === "open") {
+      const paidSoFar = ledger.reduce((s, p) => s + (p.amount ?? 0), 0);
+      openUnpaidToday += Math.max(0, total - paidSoFar);
+    }
     for (const part of paymentParts(o.payment as PaymentInfo | undefined, total)) {
+      if (!viaAccount) cashExpectedMap[part.method] = (cashExpectedMap[part.method] ?? 0) + part.amount;
       const row = paymentMap[part.method];
       if (!row) continue;
       row.count++;
@@ -604,6 +651,11 @@ export async function getEndOfDayReport(dateStr?: string): Promise<EndOfDayRepor
     openCount,
     paymentBreakdown,
     localPaymentBreakdown,
+    cashExpectedBreakdown: Object.entries(cashExpectedMap)
+      .filter(([, amount]) => amount > 0.001)
+      .map(([key, amount]) => ({ key, count: 0, amount })),
+    accountCollections,
+    openUnpaidToday,
     trendyolPaymentBreakdown,
     orders: orderRows,
     sourceBreakdown,

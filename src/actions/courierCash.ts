@@ -6,6 +6,7 @@ import OrderModel from "@/models/Order";
 import TrendyolOrderModel from "@/models/TrendyolOrder";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import MigrosOrderModel from "@/models/MigrosOrder";
+import CollectionTaskModel from "@/models/CollectionTask";
 import { ysMoney } from "@/lib/yemeksepeti/money";
 import CashHandoverModel from "@/models/CashHandover";
 import SettingModel from "@/models/Setting";
@@ -34,8 +35,9 @@ export interface CashAlertSettings {
 const DEFAULT_ALERT: CashAlertSettings = { amount: 1500, minutes: 120 };
 
 export interface CourierCashOrder {
-  source: "manual" | "trendyol" | "yemeksepeti" | "migros";
-  ref: string; // Order.id | TrendyolOrder.orderNumber | YemeksepetiOrder.orderId | MigrosOrder.orderId
+  // "collection": açık hesap tahsilatı (kurye kapıda eski borcu aldı).
+  source: "manual" | "trendyol" | "yemeksepeti" | "migros" | "collection";
+  ref: string; // CollectionTask.id | Order.id | TrendyolOrder.orderNumber | YemeksepetiOrder.orderId | MigrosOrder.orderId
   orderNumber: string;
   method: "cash" | "card"; // nakit payı varsa "cash" (uyarı/filtre için)
   amount: number; // kuryeden alınacak toplam = cash + card
@@ -112,7 +114,7 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
         ? { courier: { $in: [null, ""] } }
         : { courier };
 
-  const [manual, trendyol, ys, mg] = await Promise.all([
+  const [manual, trendyol, ys, mg, collections] = await Promise.all([
     OrderModel.find({
       status: "delivered",
       source: { $ne: "trendyol" },
@@ -189,6 +191,16 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
         customerName: 1,
         district: 1,
       })
+      .lean(),
+    // Açık hesap tahsilatları — kurye kapıda nakit/kart aldı, kasaya henüz gelmedi.
+    CollectionTaskModel.find({
+      status: "collected",
+      "payment.method": { $in: ["cash", "card"] },
+      collectedAt: { $gte: start },
+      handedOverAt: { $exists: false },
+      ...courierFilter,
+    })
+      .select({ id: 1, collectedAmount: 1, payment: 1, collectedAt: 1, courier: 1, customer: 1 })
       .lean(),
   ]);
 
@@ -268,6 +280,24 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
       courier: g.courier?.trim() || UNASSIGNED,
     });
   }
+  for (const t of collections) {
+    const amount = t.collectedAmount ?? 0;
+    if (amount <= 0) continue;
+    const isCard = t.payment?.method === "card";
+    out.push({
+      source: "collection",
+      ref: t.id,
+      orderNumber: "Tahsilat",
+      method: isCard ? "card" : "cash",
+      amount,
+      cash: isCard ? 0 : amount,
+      card: isCard ? amount : 0,
+      split: false,
+      deliveredAt: (t.collectedAt ?? new Date()).toISOString(),
+      customer: [t.customer?.name, t.customer?.address].filter(Boolean).join(" · "),
+      courier: t.courier?.trim() || UNASSIGNED,
+    });
+  }
   return out;
 }
 
@@ -339,6 +369,7 @@ async function recordHandover(
   const tyNumbers = pending.filter((o) => o.source === "trendyol").map((o) => o.ref);
   const ysIds = pending.filter((o) => o.source === "yemeksepeti").map((o) => o.ref);
   const mgIds = pending.filter((o) => o.source === "migros").map((o) => Number(o.ref));
+  const taskIds = pending.filter((o) => o.source === "collection").map((o) => o.ref);
   const mark = { $set: { handedOverAt: now, handoverId: id } };
   await Promise.all([
     manualIds.length
@@ -355,6 +386,9 @@ async function recordHandover(
       : null,
     mgIds.length
       ? MigrosOrderModel.updateMany({ orderId: { $in: mgIds }, handedOverAt: { $exists: false } }, mark)
+      : null,
+    taskIds.length
+      ? CollectionTaskModel.updateMany({ id: { $in: taskIds }, handedOverAt: { $exists: false } }, mark)
       : null,
   ]);
 
@@ -642,6 +676,42 @@ export async function getCashOrderDetail(
         discount: m.discount,
         deliveryFee: 0,
         total: m.paid,
+      };
+    }
+
+    if (source === "collection") {
+      const t = await CollectionTaskModel.findOne({ id: ref }).lean();
+      if (!t) return null;
+      // İçerik: tahsilatın düştüğü siparişler (her satır = bir açık hesap).
+      const orders = await OrderModel.find({ id: { $in: t.orderIds ?? [] } })
+        .select({ id: 1, orderNumber: 1, createdAt: 1, payments: 1 })
+        .lean();
+      const lines = orders.map((o) => {
+        const paid = (o.payments ?? [])
+          .filter((p) => p.taskId === t.id)
+          .reduce((s, p) => s + (p.amount ?? 0), 0);
+        const day = o.createdAt
+          ? new Date(o.createdAt).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul" })
+          : "";
+        return { name: `Açık hesap #${o.orderNumber}`, quantity: 1, total: paid, options: day ? [day] : [] };
+      });
+      const c = t.customer;
+      const note = (t.events ?? []).find((e) => e.type === "collected")?.note;
+      return {
+        source,
+        orderNumber: "Tahsilat",
+        placedAt: iso(t.createdAt),
+        deliveredAt: iso(t.collectedAt),
+        courier: t.courier ?? null,
+        customerName: c?.name?.trim() || "Müşteri",
+        phone: c?.phone || null,
+        address: [c?.address, c?.addressDetail].filter(Boolean).join(" — ") || null,
+        note: note?.trim() || null,
+        lines,
+        subtotal: t.collectedAmount ?? sumLines(lines),
+        discount: 0,
+        deliveryFee: 0,
+        total: t.collectedAmount ?? 0,
       };
     }
 

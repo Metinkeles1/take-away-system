@@ -9,7 +9,7 @@ import {
   type AddressBook,
 } from "@/lib/customers/geoByPhone";
 import { recordCustomerAddress } from "@/lib/customers/recordAddress";
-import { phoneKey, toLocalPhone } from "@/lib/utils";
+import { toLocalPhone } from "@/lib/utils";
 import { normalizeOrderItems } from "@/lib/orders/items";
 import { istanbulDayStart } from "@/lib/datetime";
 import {
@@ -30,6 +30,7 @@ import {
 } from "@/types";
 import { normalizeSplit, primaryPart } from "@/lib/orders/paymentSplit";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
+import { applyCollection } from "@/lib/orders/collections";
 import {
   getOpenAccountsByPhone,
   openAccountsExcluding,
@@ -631,63 +632,12 @@ export async function collectCustomerOpenAccounts(
   try {
     if (ids.length === 0) return { ok: false, error: "Sipariş seçilmedi" };
     await connectDB();
-
-    const docs = (await OrderModel.find({ id: { $in: ids }, paymentStatus: "open" })
-      .select("id total paidAmount customer.phone createdAt")
-      .sort({ createdAt: 1 })
-      .lean()) as unknown as {
-      id: string;
-      total: number;
-      paidAmount?: number;
-      customer: { phone: string };
-    }[];
-    if (docs.length === 0) return { ok: false, error: "Açık hesap bulunamadı" };
-
-    // Güvenlik: toplu tahsilat yalnız TEK müşterinin hesaplarına uygulanır.
-    const phones = new Set(docs.map((d) => phoneKey(d.customer.phone)));
-    if (phones.size > 1) return { ok: false, error: "Siparişler farklı müşterilere ait" };
-
-    const totalRemaining = docs.reduce(
-      (s, d) => s + Math.max(0, d.total - (d.paidAmount ?? 0)),
-      0,
-    );
-    let left = amount == null ? totalRemaining : Math.min(Math.max(0, amount), totalRemaining);
-    if (left <= 0) return { ok: false, error: "Geçersiz tahsilat tutarı" };
-
-    const now = new Date();
-    let closed = 0;
-    for (const d of docs) {
-      if (left <= 0.001) break;
-      const already = d.paidAmount ?? 0;
-      const remaining = Math.max(0, d.total - already);
-      const pay = Math.min(remaining, left);
-      if (pay <= 0) continue;
-      left -= pay;
-
-      const newPaid = already + pay;
-      const fullyPaid = newPaid >= d.total - 0.001;
-      const record: PaymentRecord = {
-        amount: pay,
-        method: payment.method,
-        mealCardBrand: payment.mealCardBrand,
-        at: now,
-        note: note?.trim() || undefined,
-      };
-      const set: Record<string, unknown> = { paidAmount: newPaid };
-      if (fullyPaid) {
-        set.paymentStatus = "paid";
-        set.paidAt = now;
-        set.payment = payment;
-        // Para panelde alındı → kuryedeki para hesabına düşmesin.
-        set.handedOverAt = now;
-        closed++;
-      }
-      await OrderModel.updateOne({ id: d.id }, { $push: { payments: record }, $set: set });
-    }
+    const res = await applyCollection({ ids, payment, amount, note });
+    if (!res.ok) return { ok: false, error: res.error };
 
     revalidatePath("/open-accounts");
     await notifyOrdersChanged("payment-changed");
-    return { ok: true, closed };
+    return { ok: true, closed: res.closed };
   } catch (error) {
     console.error("[collectCustomerOpenAccounts]", error);
     return { ok: false, error: "Tahsilat kaydedilemedi" };
@@ -717,41 +667,6 @@ export async function setOrderPaymentStatus(
   } catch (error) {
     console.error("[setOrderPaymentStatus]", error);
     return { ok: false, error: "Durum güncellenemedi" };
-  }
-}
-
-// Bir siparişin müşterisinin (telefon) TÜM açık hesaplarını tek hareketle tahsil
-// edilmiş say. Kurye kapıda yeni siparişi teslim ederken "eski borçları da aldım"
-// derse çağrılır. Telefon, güvenlik için client'tan değil siparişten türetilir.
-// Not: ödeme yöntemine dokunulmaz (kapıda genelde nakit toplanır); yalnızca durum
-// "paid" yapılır ve paidAt yazılır. Kaç hesabın kapandığı döner.
-export async function settleCustomerOpenAccounts(
-  orderId: string,
-): Promise<{ ok: boolean; error?: string; settled?: number }> {
-  try {
-    await connectDB();
-
-    const order = await OrderModel.findOne({ id: orderId })
-      .select("customer.phone")
-      .lean();
-    if (!order) return { ok: false, error: "Sipariş bulunamadı" };
-
-    const phone = (order as unknown as { customer?: { phone?: string } }).customer
-      ?.phone;
-    if (!phone) return { ok: true, settled: 0 };
-
-    const res = await OrderModel.updateMany(
-      { "customer.phone": phone, paymentStatus: "open" },
-      { paymentStatus: "paid", paidAt: new Date() },
-    );
-
-    revalidatePath("/open-accounts");
-    revalidatePath("/orders");
-    await notifyOrdersChanged("payment-changed");
-    return { ok: true, settled: res.modifiedCount };
-  } catch (error) {
-    console.error("[settleCustomerOpenAccounts]", error);
-    return { ok: false, error: "Açık hesaplar kapatılamadı" };
   }
 }
 

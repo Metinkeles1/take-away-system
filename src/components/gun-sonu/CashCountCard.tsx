@@ -90,6 +90,8 @@ export const CashCountCard = memo(function CashCountCard({
   localPayments,
   ysDoor = {},
   tyDoor,
+  accountCollections,
+  openUnpaidToday,
   closed,
   disabled,
   onRemove,
@@ -105,6 +107,10 @@ export const CashCountCard = memo(function CashCountCard({
   localPayments: Record<string, number>; // sistemdeki satış, yönteme göre (Trendyol hariç, Yemeksepeti kapıda dahil)
   ysDoor?: Record<string, number>; // bunun Yemeksepeti kapıda payı (bilgi satırı için)
   tyDoor?: { cash: number; card: number }; // bunun Trendyol kapıda payı (bilgi satırı için)
+  // Bugün tahsil edilen açık hesaplar (beklenene dahil) ve bugün açık hesaba
+  // yazılıp ödenmeyen tutar (beklenene dahil değil) — bilgi satırı için.
+  accountCollections?: { count: number; total: number; byMethod: Record<string, number>; courierTotal: number };
+  openUnpaidToday?: number;
   closed: boolean;
   disabled: boolean;
   onRemove: () => void;
@@ -161,6 +167,31 @@ export const CashCountCard = memo(function CashCountCard({
           </span>
         </div>
 
+        {accountCollections && accountCollections.total > EPSILON && (
+          <p className="text-[11px] text-muted-foreground">
+            Beklenen tutarlara bugün tahsil edilen açık hesaplar dahil:{" "}
+            <b className="text-foreground">{formatCurrency(accountCollections.total)}</b> ({accountCollections.count} tahsilat
+            {[
+              ["cash", "nakit"],
+              ["card", "kart"],
+              ["iban", "IBAN"],
+              ["meal_card", "yemek kartı"],
+            ]
+              .filter(([k]) => (accountCollections.byMethod[k] ?? 0) > EPSILON)
+              .map(([k, l]) => ` · ${l} ${formatCurrency(accountCollections.byMethod[k])}`)
+              .join("")}
+            {accountCollections.courierTotal > EPSILON &&
+              ` · kuryenin kapıda aldığı ${formatCurrency(accountCollections.courierTotal)}`}
+            ).
+          </p>
+        )}
+        {(openUnpaidToday ?? 0) > EPSILON && (
+          <p className="text-[11px] text-muted-foreground">
+            Bugün açık hesaba yazılan{" "}
+            <b className="text-foreground">{formatCurrency(openUnpaidToday ?? 0)}</b> beklenene dahil değil (para
+            henüz alınmadı).
+          </p>
+        )}
         {tyDoor && tyDoor.cash + tyDoor.card > EPSILON && (
           <p className="text-[11px] text-muted-foreground">
             Beklenen tutarlara Trendyol kapıda ödemeleri tam tutarıyla dahil (nakit {formatCurrency(tyDoor.cash)}

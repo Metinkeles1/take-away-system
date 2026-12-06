@@ -14,6 +14,7 @@ import {
   XCircle,
   Receipt,
   MessageCircle,
+  Bike,
 } from "lucide-react";
 import {
   AlertDialog,
@@ -47,7 +48,17 @@ import {
   updateOrderStatus,
 } from "@/actions/orders";
 import type { OpenAccountsCollectionPeriod } from "@/actions/orders";
-import type { Order, PaymentInfo } from "@/types";
+import {
+  cancelCollectionTask,
+  createCollectionTask,
+  getCollectionTasks,
+} from "@/actions/collectionTasks";
+import {
+  ActiveTaskBadge,
+  CollectionTaskLog,
+  SendCollectionDialog,
+} from "@/components/orders/CollectionTaskLog";
+import type { CollectionTaskView, Order, PaymentInfo } from "@/types";
 import { toast } from "sonner";
 
 // Tahsilat ödeme yöntemi etiketleri — tahsil edilmiş kayıtta yöntemi göstermek için.
@@ -145,6 +156,10 @@ const CollectionCustomerRow = memo(function CollectionCustomerRow({
                   <span className="font-medium">#{order.orderNumber}</span>
                   <span className="text-xs text-muted-foreground">
                     {METHOD_LABEL[order.payment.method] ?? order.payment.method}
+                    {(() => {
+                      const by = [...(order.payments ?? [])].reverse().find((p) => p.courier)?.courier;
+                      return by ? ` · kurye ${by}` : "";
+                    })()}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -251,6 +266,8 @@ const CustomerOpenAccountCard = memo(function CustomerOpenAccountCard({
   onCancel,
   onViewHistory,
   onRemind,
+  activeTask,
+  onSendCourier,
 }: {
   group: OpenAccountCustomerGroup;
   onCollectClick: (order: Order) => void;
@@ -258,6 +275,8 @@ const CustomerOpenAccountCard = memo(function CustomerOpenAccountCard({
   onCancel: (order: Order) => void;
   onViewHistory: (customer: HistoryCustomer) => void;
   onRemind: (target: ReminderTarget) => void;
+  activeTask?: CollectionTaskView;
+  onSendCourier: (group: OpenAccountCustomerGroup) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const d = daysOpen(group.oldestCreatedAt);
@@ -285,6 +304,11 @@ const CustomerOpenAccountCard = memo(function CustomerOpenAccountCard({
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate font-semibold">{group.customer.name}</p>
             <span className={cn(agingBadgeClass, "hidden sm:inline-flex")}>{agingText}</span>
+            {activeTask && (
+              <span className="hidden sm:inline-flex">
+                <ActiveTaskBadge task={activeTask} />
+              </span>
+            )}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             {group.customer.phone && (
@@ -299,9 +323,10 @@ const CustomerOpenAccountCard = memo(function CustomerOpenAccountCard({
             <span className="truncate">{group.customer.address}</span>
           </div>
           {/* Mobil: yaş rozeti + sipariş sayısı ayrı satırda (başlık satırı dar). */}
-          <div className="mt-1.5 flex items-center gap-2 sm:hidden">
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
             <span className={agingBadgeClass}>{agingText}</span>
             <span className="text-xs text-muted-foreground">{group.openOrders.length} sipariş</span>
+            {activeTask && <ActiveTaskBadge task={activeTask} />}
           </div>
         </div>
 
@@ -324,6 +349,18 @@ const CustomerOpenAccountCard = memo(function CustomerOpenAccountCard({
         </Button>
 
         <div className="-mt-1 -mr-1.5 flex shrink-0 items-center sm:m-0">
+          {group.customer.phone && !activeTask && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Kuryeyle tahsil et (sadece tahsilat, paket yok)"
+              className="text-violet-600 hover:text-violet-700"
+              onClick={() => onSendCourier(group)}
+            >
+              <Bike className="h-4 w-4" />
+            </Button>
+          )}
           {group.customer.phone && (
             <Button
               type="button"
@@ -485,6 +522,9 @@ export default function OpenAccountsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [historyCustomer, setHistoryCustomer] = useState<HistoryCustomer | null>(null);
   const [reminderTarget, setReminderTarget] = useState<ReminderTarget | null>(null);
+  // Kurye tahsilat görevleri (aktif + seçili dönem) ve "kuryeye gönder" hedefi.
+  const [tasks, setTasks] = useState<CollectionTaskView[]>([]);
+  const [sendTarget, setSendTarget] = useState<OpenAccountCustomerGroup | null>(null);
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
@@ -495,8 +535,14 @@ export default function OpenAccountsPage() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     try {
-      const data = await getOpenAccounts(collectionPeriod);
-      if (mountedRef.current) setOrders(data);
+      const [data, taskList] = await Promise.all([
+        getOpenAccounts(collectionPeriod),
+        getCollectionTasks(collectionPeriod),
+      ]);
+      if (mountedRef.current) {
+        setOrders(data);
+        setTasks(taskList);
+      }
     } catch {
       // sessizce geç — bir sonraki tetikte tekrar denenir
     } finally {
@@ -650,6 +696,40 @@ export default function OpenAccountsPage() {
     [collectionPeriod],
   );
 
+  // Telefon → aktif tahsilat görevi (müşteri kartında rozet için).
+  const activeTaskByPhone = useMemo(() => {
+    const map = new Map<string, CollectionTaskView>();
+    for (const t of tasks) {
+      if (t.status === "pending" || t.status === "on-the-way") map.set(phoneKey(t.customer.phone), t);
+    }
+    return map;
+  }, [tasks]);
+
+  const handleSendCourier = useCallback(
+    async (note: string) => {
+      if (!sendTarget) return;
+      const res = await createCollectionTask({ phone: sendTarget.customer.phone, note });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`${sendTarget.customer.name} · tahsilat kuryeye gönderildi`);
+      setSendTarget(null);
+      void load();
+    },
+    [sendTarget, load],
+  );
+
+  const handleCancelTask = useCallback(
+    async (task: CollectionTaskView) => {
+      const res = await cancelCollectionTask(task.id);
+      if (!res.ok) toast.error(res.error);
+      else toast.success("Tahsilat görevi iptal edildi");
+      void load();
+    },
+    [load],
+  );
+
   const handleCancel = useCallback(
     async (order: Order) => {
       // Optimistic: iptal edilen sipariş listeden anında düşer.
@@ -769,9 +849,13 @@ export default function OpenAccountsPage() {
                   onCancel={handleCancel}
                   onViewHistory={setHistoryCustomer}
                   onRemind={setReminderTarget}
+                  activeTask={activeTaskByPhone.get(phoneKey(group.customer.phone))}
+                  onSendCourier={setSendTarget}
                 />
               ))
             )}
+
+            <CollectionTaskLog tasks={tasks} onCancel={handleCancelTask} />
 
             <CollectionHistory
               groups={groupedCollected}
@@ -789,6 +873,21 @@ export default function OpenAccountsPage() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onCollect={handleCollect}
+      />
+
+      <SendCollectionDialog
+        target={
+          sendTarget
+            ? {
+                name: sendTarget.customer.name,
+                phone: sendTarget.customer.phone,
+                address: sendTarget.customer.address,
+                totalDue: sendTarget.totalDue,
+              }
+            : null
+        }
+        onClose={() => setSendTarget(null)}
+        onSend={handleSendCourier}
       />
 
       <OpenAccountReminderDialog

@@ -127,6 +127,10 @@ const PaymentRecordSchema = new Schema(
     mealCardBrand: String,
     at: { type: Date, required: true },
     note: String,
+    // Kapıda kurye aldıysa: kuryenin adı ve tahsilat kaydı (CollectionTask.id).
+    // Boşsa panelden (işletmede) tahsil edildi.
+    courier: String,
+    taskId: String,
   },
   { _id: false },
 );

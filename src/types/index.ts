@@ -145,6 +145,8 @@ export interface PaymentRecord {
   mealCardBrand?: MealCardBrand;
   at: Date; // tahsilat anı
   note?: string; // serbest not — örn. "2x döner için"
+  courier?: string; // kapıda kurye aldıysa adı (boş = panelden tahsil)
+  taskId?: string; // ilgili tahsilat kaydı (CollectionTask.id)
 }
 
 // ─── Sipariş Durumu ───────────────────────────────────────────────────────────
@@ -457,3 +459,51 @@ export interface PeriodStats {
 
 // Geriye dönük uyumluluk
 export type MonthlyStats = PeriodStats;
+
+// ─── Tahsilat görevi (kurye yalnız açık hesap tahsil etmeye gider) ───────────
+export type CollectionTaskStatus =
+  | "pending" // panel gönderdi, kurye henüz çıkmadı
+  | "on-the-way" // kurye yola çıktı
+  | "collected"
+  | "failed" // kurye gitti, alınamadı
+  | "cancelled";
+
+export interface CollectionTaskEvent {
+  type: "created" | "started" | "released" | "collected" | "failed" | "cancelled" | "closed";
+  at: string; // ISO
+  by?: string;
+  note?: string;
+}
+
+export interface CollectionTaskView {
+  id: string;
+  kind: "task" | "door";
+  status: CollectionTaskStatus;
+  customer: {
+    name: string;
+    phone: string;
+    address?: string;
+    addressDetail?: string;
+    district?: string;
+    geo?: GeoPoint;
+  };
+  expectedAmount: number; // gönderildiği andaki borç
+  // Şu anki kalan borç ve siparişleri (yalnız aktif görevlerde canlı hesaplanır).
+  due?: number;
+  dueOrders?: OpenAccountRef[];
+  note?: string;
+  courier?: string;
+  createdAt: string;
+  startedAt?: string;
+  collectedAt?: string;
+  failedAt?: string;
+  cancelledAt?: string;
+  failReason?: string;
+  collectedAmount?: number;
+  payment?: { method: PaymentMethod; mealCardBrand?: MealCardBrand };
+  durationMin?: number;
+  tripMin?: number;
+  orderIds: string[];
+  events: CollectionTaskEvent[];
+  handedOverAt?: string;
+}

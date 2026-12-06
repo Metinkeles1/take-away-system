@@ -24,6 +24,8 @@ import { saveAddressGeo } from "@/lib/customers/recordAddress";
 import { getStoredTrendyolCourierOrders } from "@/actions/trendyolCourier";
 import { getActiveYemeksepetiOrders } from "@/actions/yemeksepetiCourier";
 import { getActiveMigrosOrders } from "@/actions/migrosCourier";
+import { getActiveCollectionTasks } from "@/actions/collectionTasks";
+import type { CollectionTaskView } from "@/types";
 
 // Kurye sayfası için teslim edilmesi gereken siparişler.
 // Sadece aktif (teslim/iptal olmamış) siparişleri döner — public sayfa olduğu
@@ -268,6 +270,8 @@ export async function getCourierBoard(): Promise<{
   deliveryTargetMin: number;
   // Kurye çağır bildirimi Ayarlar'dan açık mı (kapalıysa zil/hatırlatma gizlenir).
   courierCallEnabled: boolean;
+  // Sadece açık hesap tahsil etmeye gidilecek görevler (sipariş değil).
+  collectionTasks: CollectionTaskView[];
 }> {
   const [
     orders,
@@ -279,6 +283,7 @@ export async function getCourierBoard(): Promise<{
     shopIban,
     deliveryTargetMin,
     courierCallEnabled,
+    collectionTasks,
   ] = await Promise.all([
     getCourierOrders(),
     getStoredTrendyolCourierOrders(),
@@ -289,6 +294,7 @@ export async function getCourierBoard(): Promise<{
     getShopIban(),
     getDeliveryTargetMin(),
     getCourierCallEnabled(),
+    getActiveCollectionTasks(),
   ]);
   return {
     orders,
@@ -300,6 +306,7 @@ export async function getCourierBoard(): Promise<{
     shopIban,
     deliveryTargetMin,
     courierCallEnabled,
+    collectionTasks,
   };
 }
 
