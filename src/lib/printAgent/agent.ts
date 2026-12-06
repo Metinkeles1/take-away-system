@@ -47,6 +47,7 @@ import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
 import { packageGroupIds, trendyolGroupNames } from "@/lib/integrations/trendyol/modifierGroupNames";
 import { notifyPrintAgents } from "@/lib/pusher/server";
+import { autoMarkReadyTrendyolPackages } from "@/lib/trendyol/autoReady";
 
 const CONFIG_KEY = "printAgent";
 const INTAKE_SLOT_KEY = "printAgentIntakeAt";
@@ -366,6 +367,13 @@ export async function runIntake(
   if (!res.ok) {
     console.warn("[print-agent intake]", res.status, res.error);
     return { accepted: 0, handled: false };
+  }
+
+  // Kasa programı ekranlar kapalıyken de sorar → süresi dolan paket burada da hazırlanır.
+  try {
+    await autoMarkReadyTrendyolPackages(res.data.content);
+  } catch (err) {
+    console.warn("[print-agent auto-ready]", err);
   }
 
   const since = Math.max(new Date(cfg.enabledAt).getTime(), Date.now() - INTAKE_LOOKBACK_MS);

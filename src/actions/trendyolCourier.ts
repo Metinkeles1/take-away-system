@@ -17,6 +17,7 @@ import {
   recordTrendyolShipped,
   upsertTrendyolPackages,
 } from "@/lib/trendyol/archive";
+import { autoMarkReadyTrendyolPackages } from "@/lib/trendyol/autoReady";
 import { after } from "next/server";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
 import type { Order } from "@/types";
@@ -75,6 +76,14 @@ export async function syncTrendyolCourierPackages(): Promise<{
     });
     if (!res.ok) {
       return { ok: false, orders: [], configured: true, error: res.error };
+    }
+
+    // Hazırlık süresi dolmuş, kuryenin "Yola çıktım" demediği paketler → Hazırlandı.
+    try {
+      const ready = new Set(await autoMarkReadyTrendyolPackages(res.data.content));
+      for (const p of res.data.content) if (ready.has(p.id)) p.packageStatus = "Invoiced";
+    } catch (readyErr) {
+      console.warn("[trendyol auto-ready]", readyErr);
     }
 
     const label = await trendyolAccountLabeler();
