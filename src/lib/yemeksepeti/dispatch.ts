@@ -147,6 +147,30 @@ async function claimAcceptJobs(limit: number): Promise<DispatchJob[]> {
   const cfg = await readAutoAccept();
   if (!cfg.on) return [];
   const now = Date.now();
+  // İki hakkı da bitmiş ama sonucu hiç gelmemiş (eklentiye cevap ulaşmadı)
+  // kabuller "pending"de sonsuza dek takılı kalıyordu, kayıtta da görünmüyordu.
+  const stuck = await YemeksepetiOrderModel.find({
+    acceptStatus: "pending",
+    acceptAttempts: { $gte: MAX_ATTEMPTS },
+    acceptLeaseAt: { $lt: new Date(now - LEASE_MS) },
+  })
+    .select({ orderId: 1, liveId: 1, shortCode: 1 })
+    .lean();
+  for (const d of stuck) {
+    const r = await YemeksepetiOrderModel.updateOne(
+      { orderId: d.orderId, acceptStatus: "pending" },
+      { $set: { acceptStatus: "failed" }, $unset: { acceptLeaseAt: "" } },
+    );
+    if (r.modifiedCount) {
+      await YemeksepetiDispatchLogModel.create({
+        kind: "skipped",
+        orderId: d.orderId,
+        liveId: d.liveId ?? undefined,
+        shortCode: d.shortCode ?? undefined,
+        note: "Kabul: eklentiden sonuç gelmedi (2 deneme) — kasada elle kabul edin",
+      });
+    }
+  }
   const jobs: DispatchJob[] = [];
   for (let i = 0; i < limit; i++) {
     const doc = await YemeksepetiOrderModel.findOneAndUpdate(
@@ -159,9 +183,33 @@ async function claimAcceptJobs(limit: number): Promise<DispatchJob[]> {
       { $set: { acceptLeaseAt: new Date() }, $inc: { acceptAttempts: 1 } },
       { returnDocument: "after" },
     )
-      .select({ orderId: 1, liveId: 1, shortCode: 1, liveState: 1, promisedAt: 1, acceptRequestedAt: 1 })
+      .select({
+        orderId: 1,
+        liveId: 1,
+        shortCode: 1,
+        liveState: 1,
+        promisedAt: 1,
+        acceptRequestedAt: 1,
+        acceptSends: 1,
+        acceptReports: 1,
+      })
       .lean();
     if (!doc?.liveId) break;
+
+    // Önceki gönderimin sonucu hiç gelmedi ama sipariş kabul edilmiş görünüyor
+    // → kabul bizimki; "atlandı" deyip fişi kaybetme.
+    if (doc.liveState === "ACCEPTED" && (doc.acceptReports ?? 0) < (doc.acceptSends ?? 0)) {
+      await markAcceptedByUs(doc.orderId);
+      await YemeksepetiDispatchLogModel.create({
+        kind: "attempt",
+        orderId: doc.orderId,
+        liveId: doc.liveId,
+        shortCode: doc.shortCode ?? undefined,
+        ok: true,
+        note: "Otomatik kabul tuttu (eklentinin sonuç haberi gelmedi) — fiş basılıyor",
+      });
+      continue;
+    }
 
     const stale = !doc.acceptRequestedAt || now - new Date(doc.acceptRequestedAt).getTime() > ACCEPT_MAX_AGE_MS;
     if (doc.liveState !== "NEW" || stale) {
@@ -183,7 +231,10 @@ async function claimAcceptJobs(limit: number): Promise<DispatchJob[]> {
     }
 
     const minutes = acceptMinutes(cfg, doc.promisedAt);
-    await YemeksepetiOrderModel.updateOne({ orderId: doc.orderId }, { $set: { acceptMinutes: minutes } });
+    await YemeksepetiOrderModel.updateOne(
+      { orderId: doc.orderId },
+      { $set: { acceptMinutes: minutes }, $inc: { acceptSends: 1 } },
+    );
     jobs.push({
       orderId: doc.orderId,
       liveId: doc.liveId,
@@ -231,20 +282,43 @@ async function recordAcceptResult(
       via: clip(a.via, 20),
     });
   }
+  await YemeksepetiOrderModel.updateOne({ orderId }, { $inc: { acceptReports: 1 } });
   if (judged.some((a) => a.ok)) {
-    await YemeksepetiOrderModel.updateOne(
-      { orderId },
-      { $set: { acceptStatus: "sent" }, $unset: { acceptLeaseAt: "" } },
-    );
     // Kabul tuttu → fiş hemen (panelin yenilenmesini beklemeden).
-    await queueYemeksepetiReceipts([orderId]).catch((err) => console.error("[ys receipt]", err));
+    await markAcceptedByUs(orderId);
     return;
   }
   const doc = await YemeksepetiOrderModel.findOne({ orderId }).select({ acceptAttempts: 1 }).lean();
   const done = (doc?.acceptAttempts ?? 0) >= MAX_ATTEMPTS;
+  // Arada "kabul tuttu" sayıldıysa (sonuç geç geldi) üzerine yazma.
+  await YemeksepetiOrderModel.updateOne(
+    { orderId, acceptStatus: { $ne: "sent" } },
+    done ? { $set: { acceptStatus: "failed" }, $unset: { acceptLeaseAt: "" } } : { $unset: { acceptLeaseAt: "" } },
+  );
+}
+
+async function markAcceptedByUs(orderId: string): Promise<void> {
   await YemeksepetiOrderModel.updateOne(
     { orderId },
-    done ? { $set: { acceptStatus: "failed" }, $unset: { acceptLeaseAt: "" } } : { $unset: { acceptLeaseAt: "" } },
+    { $set: { acceptStatus: "sent" }, $unset: { acceptLeaseAt: "" } },
+  );
+  await queueYemeksepetiReceipts([orderId]).catch((err) => console.error("[ys receipt]", err));
+}
+
+// Panel yenilendi, sipariş ACCEPTED görünüyor ama bizim gönderimimizin sonucu
+// henüz/hiç gelmedi (eklenti haberi kayboldu, sayfa yenilendi, ağ koptu…).
+// Bu durumda kabul bizden: "sent" say → kasa fişi basılsın. Gönderimi olmayan
+// (kasada elle kabul edilen) siparişe dokunmaz.
+export async function settleUnreportedAccepts(orderIds: string[]): Promise<void> {
+  if (!orderIds.length) return;
+  await YemeksepetiOrderModel.updateMany(
+    {
+      orderId: { $in: orderIds },
+      liveState: "ACCEPTED",
+      acceptStatus: { $in: ["pending", "failed"] },
+      $expr: { $lt: [{ $ifNull: ["$acceptReports", 0] }, { $ifNull: ["$acceptSends", 0] }] },
+    },
+    { $set: { acceptStatus: "sent" }, $unset: { acceptLeaseAt: "" } },
   );
 }
 

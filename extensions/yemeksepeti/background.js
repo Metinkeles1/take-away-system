@@ -85,9 +85,12 @@ async function send(captures) {
 async function api(path, init) {
   const { serverUrl, token } = await chrome.storage.local.get(["serverUrl", "token"]);
   if (!serverUrl || !token) return null;
+  // Zaman aşımı şart: cevapsız kalan istek sekmenin iş sormasını kilitliyordu
+  // (bridge.js "busy" bayrağı) → kabul 8 dk penceresini kaçırıyordu.
   const res = await fetch(`${serverUrl.replace(/\/+$/, "")}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(20_000),
   });
   return res.ok ? res.json().catch(() => ({})) : null;
 }

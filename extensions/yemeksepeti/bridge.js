@@ -129,12 +129,15 @@
   // "gönderilecek iş var mı" diye sorar; işi sayfadaki hook.js'e verir — istek
   // panelin kendi oturumuyla oradan gider.
   if (window === window.top && /(^|\.)yemeksepeti\.com$/.test(location.hostname)) {
-    let busy = false;
+    // busy = soru sorulduğu an. Cevap hiç gelmezse (arka plan uyudu/eklenti
+    // yenilendi) 45 sn sonra kilit kendiliğinden düşer; eskiden sonsuza dek
+    // kilitli kalıp sayfa yenilenene kadar hiç iş (kabul) almıyordu.
+    let busy = 0;
     const poll = () => {
-      if (busy) return;
-      busy = true;
+      if (busy && Date.now() - busy < 45_000) return;
+      busy = Date.now();
       sendBg({ type: "ys-dispatch-poll" }, (res) => {
-        busy = false;
+        busy = 0;
         void chrome.runtime.lastError; // arka plan uyuyorsa sessiz geç
         const jobs = Array.isArray(res?.jobs) ? res.jobs : [];
         for (const job of jobs) {

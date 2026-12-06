@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Yemeksepeti Köprüsü",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Yemeksepeti partner panelindeki siparişleri ve hakedişleri işletmenin sistemine aktarır; kurye yola çıkınca Yemeksepeti'ye bildirir.",
   "permissions": ["storage", "downloads", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["https://*.restaurant-partners.com/*", "https://*.portal.restaurant/*"],

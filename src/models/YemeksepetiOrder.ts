@@ -129,6 +129,11 @@ const YemeksepetiOrderSchema = new Schema(
     acceptLeaseAt: { type: Date },
     acceptAttempts: { type: Number, default: 0 },
     acceptMinutes: { type: Number }, // Yemeksepeti'ye bildirilen teslim süresi (dk)
+    // Eklentiye kaç kez "kabul gönder" verildi / kaçının sonucu geri geldi.
+    // Sonucu gelmeyen gönderim tutmuş olabilir (sipariş ACCEPTED görünür) →
+    // kabul bizden sayılır ve kasa fişi basılır.
+    acceptSends: { type: Number, default: 0 },
+    acceptReports: { type: Number, default: 0 },
 
     detailFetchedAt: { type: Date }, // detay (ürünler/fatura) en son ne zaman geldi
     billingCheckedAt: { type: Date }, // eklentiye "hesabını çek" en son ne zaman verildi (v0.8)

@@ -221,7 +221,9 @@ export async function queuePanelReceipt(
 export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<number> {
   if (!orderIds.length) return 0;
   await connectDB();
-  if (!(await anyPrintingDevice())) return 0;
+  // Kasa programı o an "çevrimdışı" görünse de kuyruğa al: bu tek fırsat
+  // (sonraki deneme ancak sipariş yine değişirse olur). Program 10 dk içinde
+  // dönerse basar, dönmezse fiş eskir (PRINT_MAX_AGE_MS) — biriken fiş basılmaz.
   const docs = await YemeksepetiOrderModel.find({ orderId: { $in: orderIds }, acceptStatus: "sent" }).lean<
     (YsOrderDoc & { acceptMinutes?: number | null })[]
   >();

@@ -3,7 +3,7 @@ import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import YemeksepetiCaptureModel from "@/models/YemeksepetiCapture";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
 import { queueYemeksepetiStations } from "@/lib/printAgent/stations";
-import { queueAccepts } from "@/lib/yemeksepeti/dispatch";
+import { queueAccepts, settleUnreportedAccepts } from "@/lib/yemeksepeti/dispatch";
 import { queueYemeksepetiReceipts } from "@/lib/printAgent/agent";
 
 // Eklentiden gelen tek bir yakalama (panelin aldığı bir yanıt).
@@ -285,9 +285,14 @@ export function parseCaptures(captures: YsCapture[]) {
         ignored++;
         continue;
       }
-      if (items.every(isLiveOrder)) {
+      // Listede müşteri/ödeme bilgisi olmayan tek bir satır (ör. iptal edilmiş
+      // sipariş) yüzünden bütün liste atlanmasın: tanınan satırlar işlenir.
+      // Eskiden "hepsi tanınmalı" şartı vardı → o turda yeni sipariş hiç
+      // görülmüyor, otomatik kabul kuyruğuna da girmiyordu.
+      const liveItems = items.filter(isLiveOrder);
+      if (liveItems.length > 0) {
         const at = typeof c.at === "number" ? c.at : Date.now();
-        for (const o of items as Obj[]) {
+        for (const o of liveItems) {
           const orderId = o.externalId as string;
           const prev = live.get(orderId);
           if (!prev || prev.at <= at) live.set(orderId, { at, o });
@@ -333,6 +338,8 @@ export async function ingestCaptures(captures: YsCapture[]): Promise<IngestResul
     // Otomatik kabul açıksa yeni (NEW) sipariş kabul kuyruğuna; eklenti gönderir.
     await queueAccepts(liveIds).catch((err) => console.error("[ys accept]", err));
     await queueYemeksepetiStations(liveIds).catch((err) => console.error("[ys stations]", err));
+    // Kabulü bizim gönderdiğimiz ama sonuç haberi gelmeyen sipariş ACCEPTED göründüyse "sent" say.
+    await settleUnreportedAccepts(liveIds).catch((err) => console.error("[ys accept settle]", err));
     // Otomatik kabul edilen siparişin fişi (kabul anında ürünler eksikse burada tamamlanır; bir kez).
     await queueYemeksepetiReceipts(liveIds).catch((err) => console.error("[ys receipt]", err));
   }
