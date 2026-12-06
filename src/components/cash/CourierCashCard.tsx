@@ -1,14 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, CreditCard, History, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, CreditCard, History, Landmark, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import {
-  getCashHandovers,
   getCourierCash,
   handOverCourierCash,
-  type CashHandoverRecord,
   type CourierCashOrder,
   type CourierCashRow,
   type CourierCashState,
@@ -29,6 +27,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { subscribeOrders } from "@/lib/pusher/client";
 import { cn, formatCurrency } from "@/lib/utils";
 import { CashOrderDialog, ChannelChip, prefetchCashOrder } from "./CashOrderDialog";
+import { payText } from "./payMethods";
+import { HandoverHistoryDialog } from "./HandoverHistoryDialog";
 
 const courierLabel = (c: string) => c || "Kurye belirtilmemiş";
 
@@ -45,15 +45,6 @@ function formatAge(min: number): string {
 
 const timeOf = (iso: string) =>
   new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
-
-const dateTimeOf = (iso: string) =>
-  new Date(iso).toLocaleString("tr-TR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Istanbul",
-  });
 
 // Uyarı yalnız NAKİT için: tutar eşiği ya da en eski nakitin bekleme süresi.
 // Kapıda kart parası zaten bankaya geçer; kartta teslim = slip/POS raporu.
@@ -172,6 +163,16 @@ export function CourierCashCard({ className }: { className?: string }) {
                         </p>
                         <p className="text-sm font-semibold text-muted-foreground">{formatCurrency(r.card)}</p>
                       </div>
+                      {r.iban + r.mealCard > 0 && (
+                        <div className="text-right">
+                          <p className="flex items-center justify-end gap-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                            <Landmark className="size-3" /> IBAN/YK
+                          </p>
+                          <p className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                            {formatCurrency(r.iban + r.mealCard)}
+                          </p>
+                        </div>
+                      )}
                       <Button size="sm" variant={warn ? "default" : "outline"} onClick={() => setTarget(r)}>
                         Teslim aldım
                       </Button>
@@ -184,6 +185,12 @@ export function CourierCashCard({ className }: { className?: string }) {
               <p className="mt-2 text-right text-xs tabular-nums text-muted-foreground">
                 Toplam: nakit <b className="text-foreground">{formatCurrency(state.totalCash)}</b> · kart{" "}
                 <b className="text-foreground">{formatCurrency(state.totalCard)}</b>
+                {state.totalIban + state.totalMealCard > 0 && (
+                  <>
+                    {" "}· IBAN/yemek kartı{" "}
+                    <b className="text-foreground">{formatCurrency(state.totalIban + state.totalMealCard)}</b>
+                  </>
+                )}
               </p>
             )}
           </>
@@ -199,7 +206,7 @@ export function CourierCashCard({ className }: { className?: string }) {
           load();
         }}
       />
-      <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} />
+      <HandoverHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} onChanged={load} />
     </Card>
   );
 }
@@ -270,6 +277,18 @@ function HandoverDialog({
                 <p className="text-[11px] text-muted-foreground">Kapıda kart (slip)</p>
                 <p className="text-lg font-bold">{formatCurrency(row.card)}</p>
               </div>
+              {row.iban > 0 && (
+                <div className="rounded-lg bg-indigo-500/10 px-3 py-2">
+                  <p className="text-[11px] text-indigo-700 dark:text-indigo-300">IBAN — hesaba geldi mi?</p>
+                  <p className="text-lg font-bold">{formatCurrency(row.iban)}</p>
+                </div>
+              )}
+              {row.mealCard > 0 && (
+                <div className="rounded-lg bg-violet-500/10 px-3 py-2">
+                  <p className="text-[11px] text-violet-700 dark:text-violet-300">Yemek kartı</p>
+                  <p className="text-lg font-bold">{formatCurrency(row.mealCard)}</p>
+                </div>
+              )}
             </div>
 
             <ul className="max-h-48 divide-y overflow-y-auto rounded-lg text-xs ring-1 ring-foreground/8">
@@ -290,11 +309,7 @@ function HandoverDialog({
                       </span>
                     </span>
                     <span className="shrink-0 text-muted-foreground">
-                      {o.split && o.cash > 0 && o.card > 0
-                        ? `Nakit ${formatCurrency(o.cash)} + Kart ${formatCurrency(o.card)}`
-                        : o.method === "cash"
-                          ? "Nakit"
-                          : "Kart"}
+                      {payText(o, formatCurrency)}
                     </span>
                     <span className="w-20 shrink-0 text-right font-semibold tabular-nums">{formatCurrency(o.amount)}</span>
                   </button>
@@ -347,85 +362,6 @@ function HandoverDialog({
             {saving ? "Kaydediliyor…" : "Teslim aldım"}
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─── Teslim geçmişi ───────────────────────────────────────────────────────────
-function HistoryDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const [items, setItems] = useState<CashHandoverRecord[] | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    getCashHandovers(100).then(setItems, () => setItems([]));
-  }, [open]);
-
-  // Kurye bazında toplam fark — sürekli eksik çıkan kurye burada görünür.
-  const diffs = new Map<string, number>();
-  for (const h of items ?? []) {
-    if (h.cashDiff) diffs.set(h.courier, (diffs.get(h.courier) ?? 0) + h.cashDiff);
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Teslim geçmişi</DialogTitle>
-          <DialogDescription>Son 100 teslim · kim, ne zaman, ne kadar</DialogDescription>
-        </DialogHeader>
-
-        {items === null ? (
-          <div className="space-y-2">
-            {[...Array(4)].map((_, i) => (
-              <Skeleton key={i} className="h-12 w-full rounded-lg" />
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">Henüz teslim kaydı yok.</p>
-        ) : (
-          <>
-            {diffs.size > 0 && (
-              <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
-                <p className="mb-1 font-medium">Toplam sayım farkı (bu listede)</p>
-                {[...diffs.entries()].map(([c, d]) => (
-                  <p key={c} className="flex justify-between tabular-nums">
-                    <span>{c}</span>
-                    <span className={d < 0 ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}>
-                      {d < 0 ? "eksik" : "fazla"} {formatCurrency(Math.abs(d))}
-                    </span>
-                  </p>
-                ))}
-              </div>
-            )}
-            <ul className="divide-y rounded-lg text-sm ring-1 ring-foreground/8">
-              {items.map((h) => (
-                <li key={h.id} className="px-3 py-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium">{h.courier}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateTimeOf(h.at)}</span>
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums text-muted-foreground">
-                    <span>
-                      {h.orderCount} sipariş · nakit {formatCurrency(h.expectedCash)} · kart {formatCurrency(h.expectedCard)}
-                    </span>
-                    {h.cashDiff !== 0 && (
-                      <span
-                        className={cn(
-                          "font-semibold",
-                          h.cashDiff < 0 ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400",
-                        )}
-                      >
-                        {h.cashDiff < 0 ? "eksik" : "fazla"} {formatCurrency(Math.abs(h.cashDiff))}
-                      </span>
-                    )}
-                  </div>
-                  {h.note && <p className="mt-0.5 text-xs italic text-muted-foreground">{h.note}</p>}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </DialogContent>
     </Dialog>
   );

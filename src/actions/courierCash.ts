@@ -24,6 +24,7 @@ import { type PaymentInfo } from "@/types";
 
 const ALERT_KEY = "cashAlert";
 const START_KEY = "cashHandoverStartAt";
+const TRANSFER_START_KEY = "transferCheckStartAt";
 // Kurye adı yazılmadan teslim edilen siparişler bu anahtarla gruplanır.
 const UNASSIGNED = "";
 
@@ -39,10 +40,15 @@ export interface CourierCashOrder {
   source: "manual" | "trendyol" | "yemeksepeti" | "migros" | "collection";
   ref: string; // CollectionTask.id | Order.id | TrendyolOrder.orderNumber | YemeksepetiOrder.orderId | MigrosOrder.orderId
   orderNumber: string;
-  method: "cash" | "card"; // nakit payı varsa "cash" (uyarı/filtre için)
-  amount: number; // kuryeden alınacak toplam = cash + card
+  // Nakit payı varsa "cash" (uyarı/filtre için); yoksa en büyük kapıda parça.
+  method: "cash" | "card" | "iban" | "meal_card";
+  amount: number; // kontrol edilecek toplam = cash + card + iban + mealCard
   cash: number;
   card: number;
+  // Kasaya değil hesaba gelen paylar (yalnız panel siparişi). Yönetici IBAN'ın
+  // hesaba, yemek kartının slipe geçtiğini burada görüp "Aldım" ile onaylar.
+  iban?: number;
+  mealCard?: number;
   split: boolean; // bölünmüş ödeme (300 nakit + 100 kart)
   deliveredAt: string; // ISO
   customer: string;
@@ -52,6 +58,8 @@ export interface CourierCashRow {
   courier: string; // "" = kurye belirtilmemiş
   cash: number;
   card: number;
+  iban: number;
+  mealCard: number;
   orderCount: number;
   oldestAt: string; // ISO — en eski teslim edilmemiş siparişin teslim anı
   orders: CourierCashOrder[];
@@ -62,6 +70,8 @@ export interface CashHandoverRecord {
   courier: string;
   expectedCash: number;
   expectedCard: number;
+  expectedIban: number;
+  expectedMealCard: number;
   orderCount: number;
   countedCash: number | null;
   cashDiff: number;
@@ -74,13 +84,17 @@ export interface CourierCashState {
   alert: CashAlertSettings;
   totalCash: number;
   totalCard: number;
+  totalIban: number;
+  totalMealCard: number;
 }
 
 // Takibin başladığı an. İlk kullanımda o günün başına sabitlenir; böylece
 // geçmişteki (zaten teslim edilmiş) siparişler "kuryede" görünmez.
-async function trackingStart(): Promise<Date> {
+// IBAN / yemek kartı kontrolü ayrı anahtarla başlar: özellik açılmadan önceki
+// (kimsenin onaylamadığı) eski siparişler ekrana yığılmasın.
+async function trackingStart(key: string = START_KEY): Promise<Date> {
   const doc = await SettingModel.findOneAndUpdate(
-    { key: START_KEY },
+    { key },
     { $setOnInsert: { value: istanbulDayStart().toISOString() } },
     { upsert: true, returnDocument: "after" },
   )
@@ -106,7 +120,7 @@ async function readAlert(): Promise<CashAlertSettings> {
 type PendingOrder = CourierCashOrder & { courier: string };
 
 async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
-  const start = await trackingStart();
+  const [start, transferStart] = await Promise.all([trackingStart(), trackingStart(TRANSFER_START_KEY)]);
   const courierFilter =
     courier === undefined
       ? {}
@@ -119,9 +133,19 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
       status: "delivered",
       source: { $ne: "trendyol" },
       // Bölünmüş ödemede nakit/kart parçası olan siparişler de kuryededir.
+      // Panel siparişinin IBAN / yemek kartı payı da burada kontrol edilir
+      // (bkz. CourierCashOrder.iban); platformların yemek kartını platform öder.
       $or: [
         { "payment.method": { $in: ["cash", "card"] } },
         { "payment.split.method": { $in: ["cash", "card"] } },
+        {
+          source: "manual",
+          deliveredAt: { $gte: transferStart },
+          $or: [
+            { "payment.method": { $in: ["iban", "meal_card"] } },
+            { "payment.split.method": { $in: ["iban", "meal_card"] } },
+          ],
+        },
       ],
       paymentStatus: { $ne: "open" },
       // Panelden tahsil edilen açık hesaplar (tahsilat kaydı olan) kuryede değildir.
@@ -130,7 +154,7 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
       handedOverAt: { $exists: false },
       ...courierFilter,
     })
-      .select({ id: 1, orderNumber: 1, total: 1, payment: 1, deliveredAt: 1, courier: 1, customer: 1 })
+      .select({ id: 1, orderNumber: 1, total: 1, payment: 1, deliveredAt: 1, courier: 1, customer: 1, source: 1 })
       .lean(),
     TrendyolOrderModel.find({
       deliveryType: "STORE",
@@ -207,20 +231,33 @@ async function pendingOrders(courier?: string): Promise<PendingOrder[]> {
   const out: PendingOrder[] = [];
   for (const o of manual) {
     const c = o.customer as { name?: string; address?: string } | undefined;
-    // Yalnız kapıda alınan (nakit/kart) parçalar kuryededir; yemek kartı/IBAN
-    // parçası kasaya gelmez.
+    // Nakit/kart kuryededir; IBAN ve yemek kartı kasaya gelmez ama yönetici
+    // aynı ekranda hesaba geçtiğini kontrol edip onaylar.
     const parts = paymentParts(o.payment as PaymentInfo | undefined, o.total ?? 0);
-    const cash = parts.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
-    const card = parts.filter((p) => p.method === "card").reduce((s, p) => s + p.amount, 0);
-    if (cash + card <= 0) continue;
+    const sumOf = (m: string) => parts.filter((p) => p.method === m).reduce((s, p) => s + p.amount, 0);
+    const cash = sumOf("cash");
+    const card = sumOf("card");
+    const checkTransfer = o.source === "manual" && !!o.deliveredAt && o.deliveredAt >= transferStart;
+    const iban = checkTransfer ? sumOf("iban") : 0;
+    const mealCard = checkTransfer ? sumOf("meal_card") : 0;
+    if (cash + card + iban + mealCard <= 0) continue;
+    const byAmount = (
+      [
+        ["card", card],
+        ["iban", iban],
+        ["meal_card", mealCard],
+      ] as const
+    ).reduce((best, x) => (x[1] > best[1] ? x : best));
     out.push({
       source: "manual",
       ref: o.id,
       orderNumber: String(o.orderNumber),
-      method: cash > 0 ? "cash" : "card",
-      amount: cash + card,
+      method: cash > 0 ? "cash" : byAmount[0],
+      amount: cash + card + iban + mealCard,
       cash,
       card,
+      iban,
+      mealCard,
       split: parts.length > 1,
       deliveredAt: (o.deliveredAt ?? new Date()).toISOString(),
       customer: c?.address || c?.name || "",
@@ -320,11 +357,22 @@ export async function getCourierCash(): Promise<CourierCashState> {
       const { courier, ...order } = o;
       let row = map.get(courier);
       if (!row) {
-        row = { courier, cash: 0, card: 0, orderCount: 0, oldestAt: order.deliveredAt, orders: [] };
+        row = {
+          courier,
+          cash: 0,
+          card: 0,
+          iban: 0,
+          mealCard: 0,
+          orderCount: 0,
+          oldestAt: order.deliveredAt,
+          orders: [],
+        };
         map.set(courier, row);
       }
       row.cash += order.cash;
       row.card += order.card;
+      row.iban += order.iban ?? 0;
+      row.mealCard += order.mealCard ?? 0;
       row.orderCount++;
       if (order.deliveredAt < row.oldestAt) row.oldestAt = order.deliveredAt;
       row.orders.push(order);
@@ -342,10 +390,12 @@ export async function getCourierCash(): Promise<CourierCashState> {
       alert,
       totalCash: rows.reduce((s, r) => s + r.cash, 0),
       totalCard: rows.reduce((s, r) => s + r.card, 0),
+      totalIban: rows.reduce((s, r) => s + r.iban, 0),
+      totalMealCard: rows.reduce((s, r) => s + r.mealCard, 0),
     };
   } catch (error) {
     console.error("[getCourierCash]", error);
-    return { rows: [], alert: DEFAULT_ALERT, totalCash: 0, totalCard: 0 };
+    return { rows: [], alert: DEFAULT_ALERT, totalCash: 0, totalCard: 0, totalIban: 0, totalMealCard: 0 };
   }
 }
 
@@ -358,6 +408,8 @@ async function recordHandover(
 ): Promise<CashHandoverRecord> {
   const expectedCash = pending.reduce((s, o) => s + o.cash, 0);
   const expectedCard = pending.reduce((s, o) => s + o.card, 0);
+  const expectedIban = pending.reduce((s, o) => s + (o.iban ?? 0), 0);
+  const expectedMealCard = pending.reduce((s, o) => s + (o.mealCard ?? 0), 0);
   const counted =
     countedCash != null && Number.isFinite(countedCash) && countedCash >= 0
       ? Math.round(countedCash * 100) / 100
@@ -397,13 +449,26 @@ async function recordHandover(
     courier: courier || "Kurye belirtilmemiş",
     expectedCash,
     expectedCard,
+    expectedIban,
+    expectedMealCard,
     orderCount: pending.length,
     countedCash: counted ?? undefined,
     cashDiff: counted == null ? 0 : Math.round((counted - expectedCash) * 100) / 100,
     note: note?.trim() || undefined,
     at: now,
   };
-  await CashHandoverModel.create(doc);
+  // Döküm: geçmişte "neyi ne zaman aldım" ve yanlış alınanı geri almak için.
+  const items = pending.map((o) => ({
+    source: o.source,
+    ref: o.ref,
+    orderNumber: o.orderNumber,
+    customer: o.customer,
+    cash: o.cash,
+    card: o.card,
+    iban: o.iban ?? 0,
+    mealCard: o.mealCard ?? 0,
+  }));
+  await CashHandoverModel.create({ ...doc, items });
   return { ...doc, countedCash: counted, at: now.toISOString() };
 }
 
@@ -482,6 +547,8 @@ export async function getCashHandovers(limit = 50): Promise<CashHandoverRecord[]
       courier: d.courier,
       expectedCash: d.expectedCash ?? 0,
       expectedCard: d.expectedCard ?? 0,
+      expectedIban: d.expectedIban ?? 0,
+      expectedMealCard: d.expectedMealCard ?? 0,
       orderCount: d.orderCount ?? 0,
       countedCash: d.countedCash ?? null,
       cashDiff: d.cashDiff ?? 0,
@@ -543,7 +610,9 @@ export async function getMyCourierCash(courier: string): Promise<{
   if (!name) return empty;
   try {
     await connectDB();
-    const [orders, alert] = await Promise.all([pendingOrders(name), readAlert()]);
+    const [all, alert] = await Promise.all([pendingOrders(name), readAlert()]);
+    // Kurye yalnız cebindeki parayı görür; IBAN / yemek kartı kontrolü panelde.
+    const orders = all.filter((o) => o.cash + o.card > 0);
     const cashOrders = orders.filter((o) => o.cash > 0);
     return {
       cash: orders.reduce((s, o) => s + o.cash, 0),

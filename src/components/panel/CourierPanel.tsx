@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { AlertTriangle, Banknote, ChevronRight, CreditCard, Loader2 } from "lucide-react";
+import { AlertTriangle, Banknote, ChevronRight, CreditCard, History, Landmark, Loader2, Ticket } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import type { CourierCashOrder, CourierCashRow, CourierCashState } from "@/actions/courierCash";
 import { CashOrderDialog, ChannelChip, prefetchCashOrder } from "@/components/cash/CashOrderDialog";
 import { CASH_CHANNEL, CASH_CHANNEL_ORDER } from "@/components/cash/channel";
+import { hasTransfer, payParts, payText } from "@/components/cash/payMethods";
+import { HandoverHistoryDialog } from "@/components/cash/HandoverHistoryDialog";
 import { cn, formatCurrencyShort } from "@/lib/utils";
 import type { Order } from "@/types";
 import { isPlatformOrder } from "@/lib/orders/platform";
@@ -36,6 +38,9 @@ export function useWide() {
   );
 }
 
+// Kuryedeki para + kontrol bekleyen IBAN / yemek kartı.
+const rowTotal = (c: CourierCashRow | null) => (c ? c.cash + c.card + c.iban + c.mealCard : 0);
+
 const sinceMin = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 
 function buildRows(couriers: string[], orders: Order[], cash: CourierCashState | null, now: number): Row[] {
@@ -57,7 +62,7 @@ function buildRows(couriers: string[], orders: Order[], cash: CourierCashState |
         alert: !!c && !!alert && (c.cash >= alert.amount || sinceMin(c.oldestAt, now) >= alert.minutes),
       };
     })
-    .sort((a, b) => Number(b.alert) - Number(a.alert) || (b.cash?.cash ?? 0) + (b.cash?.card ?? 0) - ((a.cash?.cash ?? 0) + (a.cash?.card ?? 0)) || b.onRoad - a.onRoad || a.name.localeCompare(b.name, "tr"));
+    .sort((a, b) => Number(b.alert) - Number(a.alert) || rowTotal(b.cash) - rowTotal(a.cash) || b.onRoad - a.onRoad || a.name.localeCompare(b.name, "tr"));
 }
 
 export function CourierPanel({
@@ -84,7 +89,8 @@ export function CourierPanel({
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">Kurye yok — Ayarlar’dan ekleyin</p>
         )}
         {rows.map((r) => {
-          const total = (r.cash?.cash ?? 0) + (r.cash?.card ?? 0);
+          const total = rowTotal(r.cash);
+          const transfer = (r.cash?.iban ?? 0) + (r.cash?.mealCard ?? 0);
           return (
             <button
               key={r.name || "_"}
@@ -124,6 +130,9 @@ export function CourierPanel({
                     <p className={cn("flex items-center justify-end gap-1 text-xs", r.alert ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
                       {r.alert && <AlertTriangle className="size-3" />}
                       {r.cash!.orderCount} teslim
+                      {transfer > 0 && (
+                        <span className="text-sky-700 dark:text-sky-300"> · IBAN/YK {formatCurrencyShort(transfer)}</span>
+                      )}
                     </p>
                   </>
                 ) : (
@@ -156,6 +165,7 @@ function CashSheet({
   const wide = useWide();
   const [busy, setBusy] = useState<string | null>(null);
   const [detail, setDetail] = useState<CourierCashOrder | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const items = row?.cash?.orders ?? [];
 
   // Kanal bazında döküm — hangi platformdan ne kadar para kuryede.
@@ -171,7 +181,7 @@ function CashSheet({
       const res = await handOverCash(row.name, refs);
       if (res.ok) {
         const sum = refs.reduce((s, o) => s + o.amount, 0);
-        toast.success(`${row.name || "Kuryesiz"} — ${formatCurrencyShort(sum)} teslim alındı`);
+        toast.success(`${row.name || "Kuryesiz"} — ${formatCurrencyShort(sum)} onaylandı`);
         setDetail(null);
       } else toast.error(res.error ?? "Kaydedilemedi");
       onChanged();
@@ -182,8 +192,20 @@ function CashSheet({
     }
   };
 
-  const cashOnly = items.filter((o) => o.cash > 0);
+  // IBAN payı olan sipariş "sadece nakit"e girmez — IBAN onaylanmış sayılmasın.
+  const cashOnly = items.filter((o) => o.cash > 0 && !hasTransfer(o));
   const mixed = cashOnly.length > 0 && cashOnly.length < items.length;
+  // IBAN henüz hesaba düşmediyse: kuryenin parasını al, IBAN'lı siparişler beklesin.
+  const inHand = items.filter((o) => !hasTransfer(o));
+  const transferMixed = inHand.length > 0 && inHand.length < items.length;
+
+  // Üst kutular: nakit/kart her zaman, IBAN ve yemek kartı varsa.
+  const tiles = [
+    { key: "cash", label: "Nakit", icon: <Banknote className="size-3.5 text-emerald-600" />, value: row?.cash?.cash ?? 0, always: true },
+    { key: "card", label: "Kapıda kart", icon: <CreditCard className="size-3.5 text-sky-600" />, value: row?.cash?.card ?? 0, always: true },
+    { key: "iban", label: "IBAN (hesabı kontrol et)", icon: <Landmark className="size-3.5 text-indigo-600" />, value: row?.cash?.iban ?? 0, always: false },
+    { key: "meal", label: "Yemek kartı", icon: <Ticket className="size-3.5 text-violet-600" />, value: row?.cash?.mealCard ?? 0, always: false },
+  ].filter((t) => t.always || t.value > 0);
 
   return (
     <Sheet open={!!row} onOpenChange={(o) => !o && onClose()}>
@@ -193,27 +215,31 @@ function CashSheet({
       >
         {row && (
           <>
-            <SheetHeader className="border-b p-4">
-              <SheetTitle>{row.name || "Kuryesiz teslim"}</SheetTitle>
-              <SheetDescription>
-                {row.onRoad > 0 ? `${row.onRoad} paket üzerinde · ` : ""}
-                kasaya teslim edilmemiş para
-              </SheetDescription>
+            <SheetHeader className="border-b p-4 pr-12">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <SheetTitle>{row.name || "Kuryesiz teslim"}</SheetTitle>
+                  <SheetDescription>
+                    {row.onRoad > 0 ? `${row.onRoad} paket üzerinde · ` : ""}
+                    kasaya teslim edilmemiş para
+                  </SheetDescription>
+                </div>
+                <Button size="sm" variant="outline" className="shrink-0" onClick={() => setHistoryOpen(true)}>
+                  <History className="size-4" />
+                  Geçmiş
+                </Button>
+              </div>
             </SheetHeader>
 
-            <div className="grid grid-cols-2 divide-x border-b">
-              <div className="px-4 py-3">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Banknote className="size-3.5 text-emerald-600" /> Nakit
-                </p>
-                <p className="text-lg font-bold tabular-nums">{formatCurrencyShort(row.cash?.cash ?? 0)}</p>
-              </div>
-              <div className="px-4 py-3">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CreditCard className="size-3.5 text-sky-600" /> Kapıda kart
-                </p>
-                <p className="text-lg font-bold tabular-nums">{formatCurrencyShort(row.cash?.card ?? 0)}</p>
-              </div>
+            <div className="grid grid-cols-2 border-b [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t">
+              {tiles.map((t) => (
+                <div key={t.key} className="px-4 py-3">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    {t.icon} {t.label}
+                  </p>
+                  <p className="text-lg font-bold tabular-nums">{formatCurrencyShort(t.value)}</p>
+                </div>
+              ))}
             </div>
 
             {byChannel.length > 1 && (
@@ -234,6 +260,8 @@ function CashSheet({
                 <div className="min-h-0 flex-1 divide-y overflow-y-auto">
                   {items.map((o) => {
                     const key = `${o.source}:${o.ref}`;
+                    const main = payParts(o)[0]?.kind;
+                    const transferOnly = o.cash + o.card <= 0;
                     return (
                       <div key={key} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-foreground/5">
                         <button
@@ -244,7 +272,11 @@ function CashSheet({
                           title={`${CASH_CHANNEL[o.source].name} siparişinin içeriği`}
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
                         >
-                          {o.method === "cash" ? (
+                          {main === "iban" ? (
+                            <Landmark className="size-4 shrink-0 text-indigo-600" />
+                          ) : main === "mealCard" ? (
+                            <Ticket className="size-4 shrink-0 text-violet-600" />
+                          ) : o.method === "cash" ? (
                             <Banknote className="size-4 shrink-0 text-emerald-600" />
                           ) : (
                             <CreditCard className="size-4 shrink-0 text-sky-600" />
@@ -257,8 +289,7 @@ function CashSheet({
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {sinceMin(o.deliveredAt, now)} dk önce teslim
-                              {o.split && o.cash > 0 && o.card > 0 &&
-                                ` · Nakit ${formatCurrencyShort(o.cash)} + Kart ${formatCurrencyShort(o.card)}`}
+                              {(o.split || hasTransfer(o)) && ` · ${payText(o, formatCurrencyShort)}`}
                             </p>
                           </div>
                           <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrencyShort(o.amount)}</span>
@@ -271,7 +302,13 @@ function CashSheet({
                           disabled={busy !== null}
                           onClick={() => void take([o], key)}
                         >
-                          {busy === key ? <Loader2 className="size-3.5 animate-spin" /> : "Aldım"}
+                          {busy === key ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : transferOnly && (o.iban ?? 0) > 0 ? (
+                            "Geldi"
+                          ) : (
+                            "Aldım"
+                          )}
                         </Button>
                       </div>
                     );
@@ -283,6 +320,11 @@ function CashSheet({
                     {busy === "all" && <Loader2 className="size-4 animate-spin" />}
                     Hepsini teslim aldım · {formatCurrencyShort(items.reduce((s, o) => s + o.amount, 0))}
                   </Button>
+                  {transferMixed && (
+                    <Button variant="outline" className="h-11" disabled={busy !== null} onClick={() => void take(inHand, "inhand")}>
+                      IBAN / yemek kartı hariç aldım · {formatCurrencyShort(inHand.reduce((s, o) => s + o.amount, 0))}
+                    </Button>
+                  )}
                   {mixed && (
                     <Button variant="outline" className="h-11" disabled={busy !== null} onClick={() => void take(cashOnly, "cash")}>
                       Sadece nakiti aldım · {formatCurrencyShort(cashOnly.reduce((s, o) => s + o.cash, 0))}
@@ -294,6 +336,12 @@ function CashSheet({
           </>
         )}
       </SheetContent>
+      <HandoverHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        courier={row?.name ?? ""}
+        onChanged={onChanged}
+      />
       <CashOrderDialog
         order={detail}
         onClose={() => setDetail(null)}

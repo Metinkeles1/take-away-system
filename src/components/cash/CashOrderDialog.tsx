@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useState } from "react";
-import { Banknote, CreditCard, Loader2, MapPin, MessageSquareText, Phone } from "lucide-react";
+import { Banknote, CreditCard, Landmark, Loader2, MapPin, MessageSquareText, Phone, Ticket } from "lucide-react";
 
 import { getCashOrderDetail, type CashOrderDetail, type CourierCashOrder } from "@/actions/courierCash";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,9 @@ export function CashOrderDialog({
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
               {/* Kuryeden alınacak — asıl soru bu */}
               <div className="rounded-lg bg-muted/50 px-3 py-2.5">
-                <p className="text-xs text-muted-foreground">Kuryeden alınacak</p>
+                <p className="text-xs text-muted-foreground">
+                  {order.cash + order.card > 0 ? "Kuryeden alınacak" : "Hesaba gelmesi gereken"}
+                </p>
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-xl font-bold tabular-nums">{formatCurrency(order.amount)}</p>
                   <p className="flex items-center gap-3 text-sm tabular-nums">
@@ -127,6 +129,18 @@ export function CashOrderDialog({
                       <span className="flex items-center gap-1">
                         <CreditCard className="size-4 text-sky-600" /> Kart
                         {order.split && ` ${formatCurrency(order.card)}`}
+                      </span>
+                    )}
+                    {(order.iban ?? 0) > 0 && (
+                      <span className="flex items-center gap-1">
+                        <Landmark className="size-4 text-indigo-600" /> IBAN
+                        {order.split && ` ${formatCurrency(order.iban ?? 0)}`}
+                      </span>
+                    )}
+                    {(order.mealCard ?? 0) > 0 && (
+                      <span className="flex items-center gap-1">
+                        <Ticket className="size-4 text-violet-600" /> Yemek kartı
+                        {order.split && ` ${formatCurrency(order.mealCard ?? 0)}`}
                       </span>
                     )}
                   </p>
