@@ -44,18 +44,24 @@ const TrendyolAutoJobSchema = new Schema(
     printedAt: { type: Date },
     printedBy: { type: String },
     printError: { type: String },
+
+    // İstasyon fişinin sayım kaydı: istasyon, paket/salon, sipariş ref'i ve
+    // ürün adetleri → sonraki fişlerin altındaki "ŞU AN BEKLEYEN" toplamı
+    // (bkz. lib/printAgent/backlog).
+    tally: { type: Schema.Types.Mixed },
   },
   { timestamps: true, versionKey: false },
 );
 
 TrendyolAutoJobSchema.index({ createdAt: 1 }, { expireAfterSeconds: TTL_DAYS * 86_400 });
 TrendyolAutoJobSchema.index({ printQueuedAt: 1, printedAt: 1 });
+TrendyolAutoJobSchema.index({ "tally.station": 1, createdAt: 1 }, { sparse: true });
 
 export type TrendyolAutoJobDocument = InferSchemaType<typeof TrendyolAutoJobSchema>;
 
 // Dev hot-reload'da eski şemalı model kalırsa yeni alanlar atılır — yeniden derle.
 const cachedJob = mongoose.models.TrendyolAutoJob as mongoose.Model<unknown> | undefined;
-if (process.env.NODE_ENV !== "production" && cachedJob && !(cachedJob.schema.path("kind") as unknown as { enumValues?: string[] })?.enumValues?.includes("yemeksepeti")) {
+if (process.env.NODE_ENV !== "production" && cachedJob && (!(cachedJob.schema.path("kind") as unknown as { enumValues?: string[] })?.enumValues?.includes("yemeksepeti") || !cachedJob.schema.path("tally"))) {
   mongoose.deleteModel("TrendyolAutoJob");
 }
 

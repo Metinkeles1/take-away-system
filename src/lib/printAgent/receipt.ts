@@ -304,13 +304,19 @@ export function buildStationTicket(
   order: StationTicketOrder,
   items: StationTicketItem[],
   others: { name: string; items: StationTicketItem[] }[],
+  footer: ReceiptLine[] = [], // "ŞU AN BEKLEYEN" toplamı (bkz. backlog.ts)
 ): ReceiptLine[] {
   // Salon POS fişiyle aynı dil: usta tezgâhtan, uzaktan okur → önem sırası
   // boyuta yansır. pt = tam punto; eski kasa programı s'ye düşer.
   const tr = (x: string) => x.toLocaleUpperCase("tr");
+  // Trendyol numarası 11 hane (11913180094): 22 puntoda tarihle aynı satıra
+  // sığmıyor, "#119 / 1318 / 0094" diye üç satıra bölünüyordu. Ustaya son 4
+  // hane yeter (kasa fişindeki numaranın sonuyla eşleşir); tarih yerine saat.
+  const no = order.number.length > 5 ? order.number.slice(-4) : order.number;
+  const hhmm = order.createdAt.toLocaleTimeString("tr-TR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
   const out: ReceiptLine[] = [
     { k: "t", x: `${tr(stationName)} · ${order.source}`, s: 1, pt: 10, b: true, a: "c" },
-    { k: "r", l: `#${order.number}`, r: clock(order.createdAt), s: 4, pt: 22, b: true },
+    { k: "r", l: `#${no}`, r: hhmm, s: 4, pt: 22, b: true },
   ];
   // Usta ilk bakışta bilsin: başka istasyonu bekleyecek mi, hemen mi çıkacak.
   const banner = others.length
@@ -343,6 +349,7 @@ export function buildStationTicket(
       for (const it of o.items) out.push({ k: "t", x: `${it.qty} x ${it.name}`, s: 2, pt: 13, b: true, a: "c" });
     }
   }
+  out.push(...footer);
   out.push({ k: "sp", h: 10 });
   return out;
 }

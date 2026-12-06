@@ -31,6 +31,7 @@ import {
   type StationTicketItem,
   type StationTicketOrder,
 } from "./receipt";
+import { backlogLines, stationBacklog, withItems, type TallyItem } from "./backlog";
 import { defaultStationConfig, type PrintStation, type PrintStationConfig } from "./stationTypes";
 
 const KEY = "printStations";
@@ -69,7 +70,8 @@ export function stationsActive(cfg: PrintStationConfig): boolean {
 const norm = (s: string) => s.toLocaleLowerCase("tr").replace(/[^0-9a-zçğıöşü]/g, "");
 
 // Eşleşen menü kategorisi + (ürünün kendisi bulunduysa) ürün id'si.
-type Match = { category: string; productId: string | null };
+// name: menüdeki ürün adı → bekleyen sayımında Trendyol/YS adları menü adında birleşir.
+type Match = { category: string; productId: string | null; name: string | null };
 type Matcher = (name: string) => Match | null;
 let matcherCache: { at: number; fn: Matcher } | null = null;
 
@@ -85,7 +87,7 @@ async function catalogMatcher(): Promise<Matcher> {
   for (const p of products) {
     const n = norm(p.name ?? "");
     if (!n) continue;
-    const m: Match = { category: p.category, productId: p.id ?? null };
+    const m: Match = { category: p.category, productId: p.id ?? null, name: p.name ?? null };
     if (!exact.has(n)) exact.set(n, m);
     if (n.length >= 4) partial.push({ n, m });
   }
@@ -95,7 +97,7 @@ async function catalogMatcher(): Promise<Matcher> {
     .filter((c) => c.n.length >= 3)
     .sort((a, b) => b.n.length - a.n.length);
 
-  const catMatch = (value?: string): Match | null => (value ? { category: value, productId: null } : null);
+  const catMatch = (value?: string): Match | null => (value ? { category: value, productId: null, name: null } : null);
   const fn: Matcher = (name) => {
     const n = norm(name);
     if (!n) return null;
@@ -113,11 +115,13 @@ async function catalogMatcher(): Promise<Matcher> {
 
 // category: null = bilinmiyor (menüde bulunamadı) → yedek istasyon.
 // productId: tek tek ürüne atanmış istasyon varsa kategoriden önce gelir.
-type RoutedItem = { category: string | null; productId: string | null; ticket: StationTicketItem };
+// tally: bekleyen sayımına giren ad + adet.
+type RoutedItem = { category: string | null; productId: string | null; ticket: StationTicketItem; tally: TallyItem };
 
 async function queueStationTickets(
   cfg: PrintStationConfig,
   key: string,
+  ref: string, // sayım için sipariş kimliği (yeniden basımda aynı kalır)
   order: StationTicketOrder,
   items: RoutedItem[],
 ): Promise<number> {
@@ -127,6 +131,7 @@ async function queueStationTickets(
   for (const s of cfg.stations) for (const p of s.products ?? []) productStation.set(p, s.id);
 
   const byStation = new Map<string, StationTicketItem[]>();
+  const tallyOf = new Map<string, TallyItem[]>();
   for (const it of items) {
     const sid =
       (it.productId ? productStation.get(it.productId) : undefined) ??
@@ -134,6 +139,7 @@ async function queueStationTickets(
     if (!sid) continue; // istasyonu olmayan kategori (içecek, tatlı…) → yalnız kasa fişi
     const ticket = it.category === null ? { ...it.ticket, unmatched: true } : it.ticket;
     byStation.set(sid, [...(byStation.get(sid) ?? []), ticket]);
+    tallyOf.set(sid, [...(tallyOf.get(sid) ?? []), it.tally]);
   }
 
   let queued = 0;
@@ -144,6 +150,20 @@ async function queueStationTickets(
     const others = cfg.stations
       .filter((o) => o.id !== s.id && (byStation.get(o.id)?.length ?? 0) > 0)
       .map((o) => ({ name: o.name, items: byStation.get(o.id)! }));
+    // Kasa programı her yoklamada aynı paketleri yeniden verir: zaten
+    // kuyruktaysa sayım sorgularını hiç çalıştırma.
+    if (await TrendyolAutoJobModel.exists({ packageId: `${key}:st:${s.id}` })) {
+      queued++;
+      continue;
+    }
+    const tally = tallyOf.get(s.id) ?? [];
+    // Sayım bozulursa fiş yine basılsın: toplamsız.
+    const footer = await stationBacklog(s.id, ref)
+      .then((b) => backlogLines(s.name, withItems(b, "paket", tally)))
+      .catch((err) => {
+        console.error("[stationBacklog]", err);
+        return [];
+      });
     try {
       const r = await TrendyolAutoJobModel.updateOne(
         { packageId: `${key}:st:${s.id}` },
@@ -155,7 +175,8 @@ async function queueStationTickets(
             targetDevice: s.deviceId,
             printerName: s.printerName,
             printQueuedAt: new Date(),
-            receipt: buildStationTicket(s.name, order, own, others),
+            receipt: buildStationTicket(s.name, order, own, others, footer),
+            tally: { station: s.id, channel: "paket", ref, items: tally },
           },
         },
         { upsert: true },
@@ -176,11 +197,15 @@ function recentEnough(cfg: PrintStationConfig, at: Date): boolean {
   return at.getTime() >= since;
 }
 
-function panelItem(it: OrderItem, m: { category: string | null; productId: string | null }): RoutedItem {
+function panelItem(
+  it: OrderItem,
+  m: { category: string | null; productId: string | null; name?: string | null },
+): RoutedItem {
   const portion = it.portion && it.portion.size !== "full" ? ` (${it.portion.label})` : "";
   return {
     category: m.category,
     productId: m.productId,
+    tally: { n: `${m.name ?? it.product?.name ?? "Ürün"}${portion}`, q: Number(it.quantity ?? 1) },
     ticket: {
       qty: String(it.quantity ?? 1),
       name: `${it.product?.name ?? "Ürün"}${portion}`,
@@ -204,6 +229,7 @@ export async function queueOrderStations(orderId: string, reprint = false): Prom
   return queueStationTickets(
     cfg,
     reprint ? `order-${orderId}-r${Date.now()}` : `order-${orderId}`,
+    `order:${orderId}`,
     { source: "PANEL", number: String(doc.orderNumber), createdAt: doc.createdAt ?? new Date(), notes: doc.notes },
     (doc.items ?? []).map((it) =>
       panelItem(it, { category: it.product?.category ?? null, productId: it.product?.id ?? null }),
@@ -226,6 +252,7 @@ export async function queueTrendyolStations(
     return {
       category: m?.category ?? null,
       productId: m?.productId ?? null,
+      tally: { n: m?.name ?? line.name, q: line.items?.length || 1 },
       ticket: {
         qty: String(line.items?.length || 1),
         name: line.name,
@@ -237,6 +264,7 @@ export async function queueTrendyolStations(
   await queueStationTickets(
     cfg,
     `ty-${p.id}`,
+    `ty:${p.id}`,
     {
       source: `TRENDYOL · ${accountName}`,
       number: String(p.orderNumber),
@@ -266,10 +294,11 @@ export async function queueYemeksepetiStations(orderIds: string[]): Promise<void
     await queueStationTickets(
       cfg,
       `ys-${d.orderId}`,
+      `ys:${d.orderId}`,
       { source: "YEMEKSEPETİ", number: o.orderCode ?? String(o.orderNumber), createdAt: o.createdAt, notes: o.notes },
       o.items.map((it) => {
         const m = match(it.product.name);
-        return panelItem(it, { category: m?.category ?? null, productId: m?.productId ?? null });
+        return panelItem(it, { category: m?.category ?? null, productId: m?.productId ?? null, name: m?.name ?? null });
       }),
     );
   }

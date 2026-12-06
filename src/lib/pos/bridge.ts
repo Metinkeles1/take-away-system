@@ -14,7 +14,8 @@ import TrendyolAutoJobModel from "@/models/TrendyolAutoJob";
 import { notifyPrintAgents } from "@/lib/pusher/server";
 import { readStationConfig } from "@/lib/printAgent/stations";
 import type { PrintStationConfig } from "@/lib/printAgent/stationTypes";
-import type { PosQueueResult, PosStation, PosTicketRequest } from "./contract";
+import { backlogLines, stationBacklog, withItems, type TallyItem } from "@/lib/printAgent/backlog";
+import type { PosQueueResult, PosStation, PosTicket, PosTicketItem, PosTicketRequest } from "./contract";
 import { buildPosTicket, POS_BANNER } from "./ticket";
 
 // Yalnız gerçekten basabilen istasyonlar: özellik açık + bilgisayar seçili.
@@ -23,6 +24,16 @@ function toPosStations(cfg: PrintStationConfig): PosStation[] {
   return cfg.stations
     .filter((s) => s.deviceId)
     .map((s) => ({ id: s.id, ad: s.name, kategoriler: s.categories, urunler: s.products ?? [] }));
+}
+
+// Bekleyen sayımına giden adetler: sipariş/ek artı, iptal eksi, değişiklik
+// eskiyi çıkarır yeniyi ekler. Ad panel fişleriyle aynı: "Lahmacun (Yarım)".
+function tallyItems(t: PosTicket): TallyItem[] {
+  const conv = (items: PosTicketItem[], sign: number) =>
+    items.map((k) => ({ n: `${k.ad}${k.porsiyon ? ` (${k.porsiyon})` : ""}`, q: sign * k.adet }));
+  if (t.tur === "iptal") return conv(t.kalemler, -1);
+  if (t.tur === "degisiklik") return [...conv(t.kalemler, -1), ...conv(t.yeni ?? [], 1)];
+  return conv(t.kalemler, 1);
 }
 
 export async function listPosStations(): Promise<PosStation[]> {
@@ -58,6 +69,16 @@ export async function queuePosTickets(req: PosTicketRequest): Promise<PosQueueRe
             .map((g) => ({ name: g.ad, items: g.kalemler })),
         ]
       : [];
+    const tally = tallyItems(t);
+    // Sayım bozulursa fiş yine basılsın: toplamsız.
+    const footer = await stationBacklog(s.id)
+      .then((b) => backlogLines(s.name, withItems(b, "salon", tally)))
+      .catch((err) => {
+        console.error("[stationBacklog]", err);
+        return [];
+      });
+    const receipt = buildPosTicket(s.name, req, t, others);
+    receipt.splice(receipt.length - 1, 0, ...footer); // son boşluktan önce
     try {
       const r = await TrendyolAutoJobModel.updateOne(
         { packageId: `pos:${req.anahtar}:${i}:${t.istasyonId}` },
@@ -69,7 +90,8 @@ export async function queuePosTickets(req: PosTicketRequest): Promise<PosQueueRe
             targetDevice: s.deviceId,
             printerName: s.printerName,
             printQueuedAt: new Date(),
-            receipt: buildPosTicket(s.name, req, t, others),
+            receipt,
+            tally: { station: s.id, channel: "salon", ref: `pos:${req.anahtar}`, items: tally },
           },
         },
         { upsert: true },
