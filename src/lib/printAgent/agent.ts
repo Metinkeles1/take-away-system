@@ -45,6 +45,7 @@ import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/
 import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
+import { packageGroupIds, trendyolGroupNames } from "@/lib/integrations/trendyol/modifierGroupNames";
 import { notifyPrintAgents } from "@/lib/pusher/server";
 
 const CONFIG_KEY = "printAgent";
@@ -375,11 +376,15 @@ export async function runIntake(
   let accepted = 0;
   for (const p of fresh) {
     const accountName = nameOf.get(String(p.supplierId)) ?? "Trendyol";
+    // Seçim grubu adları (menüden, önbellekli) — fişte "Pide Seçimi: …" için.
+    // Yalnız fiş/istasyon fişi kurulurken okunur: menü çekmek kabulü geciktirmesin.
+    const groupNames = () => trendyolGroupNames(p.storeId, packageGroupIds(p.lines));
 
     if (p.packageStatus === "Created" && cfg.autoAccept) {
       const job = await claimAccept(p, accountName);
       if (!job) continue; // başkası kabul ediyor / zaten kabul edildi / hakkı bitti
       const r = await acceptTrendyolPackage(p.id, cfg.prepMinutes);
+      const groupName = await groupNames();
       if (r.ok) {
         accepted++;
         await TrendyolAutoJobModel.updateOne(
@@ -390,17 +395,17 @@ export async function runIntake(
           await queuePrint(
             p,
             accountName,
-            buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: cfg.prepMinutes }),
+            buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: cfg.prepMinutes, groupName }),
           );
         }
-        await queueTrendyolStations(stations, p, accountName);
+        await queueTrendyolStations(stations, p, accountName, groupName);
       } else {
         const error = `${r.status} ${r.error}`.slice(0, 300);
         console.warn("[print-agent accept]", p.id, error);
         await TrendyolAutoJobModel.updateOne({ packageId: p.id }, { $set: { acceptOk: false, acceptError: error } });
         // Son deneme de başarısızsa fiş "elle kabul edin" uyarısıyla basılır.
         if (print && (job.acceptAttempts ?? 0) >= MAX_ACCEPT_ATTEMPTS) {
-          await queuePrint(p, accountName, buildTrendyolReceipt(p, { accountName, accepted: false, acceptError: error }));
+          await queuePrint(p, accountName, buildTrendyolReceipt(p, { accountName, accepted: false, acceptError: error, groupName }));
         }
       }
       continue;
@@ -409,14 +414,15 @@ export async function runIntake(
     // Otomatik kabul kapalı (ya da paket zaten kabul edilmiş): sadece yazdır.
     // Kabul edilmemiş (Created) paket istasyona gitmez — elle kabul edilince
     // Picking olur ve bir sonraki turda buradan düşer.
+    const groupName = await groupNames();
     if (print) {
       await queuePrint(
         p,
         accountName,
-        buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: p.preparationTime || undefined }),
+        buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: p.preparationTime || undefined, groupName }),
       );
     }
-    if (p.packageStatus !== "Created") await queueTrendyolStations(stations, p, accountName);
+    if (p.packageStatus !== "Created") await queueTrendyolStations(stations, p, accountName, groupName);
   }
   return { accepted, handled: true };
 }

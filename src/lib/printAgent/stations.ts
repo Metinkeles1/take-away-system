@@ -18,7 +18,7 @@ import OrderModel from "@/models/Order";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import TrendyolAutoJobModel from "@/models/TrendyolAutoJob";
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
-import { lineCustomization } from "@/lib/integrations/trendyol/packageUtils";
+import { lineChoiceGroups } from "@/lib/integrations/trendyol/packageUtils";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
 import { ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
 import { getMenuCategories } from "@/actions/menuCategories";
@@ -27,6 +27,7 @@ import type { OrderItem } from "@/types";
 import {
   buildStationTestTicket,
   buildStationTicket,
+  choiceGroupText,
   type StationTicketItem,
   type StationTicketOrder,
 } from "./receipt";
@@ -215,11 +216,12 @@ export async function queueTrendyolStations(
   cfg: PrintStationConfig,
   p: TrendyolPackage,
   accountName: string,
+  groupName?: (id: number) => string | undefined,
 ): Promise<void> {
   if (!stationsActive(cfg) || !recentEnough(cfg, new Date(p.packageCreationDate))) return;
   const match = await catalogMatcher();
   const items: RoutedItem[] = p.lines.map((line) => {
-    const c = lineCustomization(line);
+    const c = lineChoiceGroups(line, groupName);
     const m = match(line.name);
     return {
       category: m?.category ?? null,
@@ -227,7 +229,7 @@ export async function queueTrendyolStations(
       ticket: {
         qty: String(line.items?.length || 1),
         name: line.name,
-        details: [...c.modifiers, ...c.extras].map((m) => m.name),
+        details: c.groups.map((g) => choiceGroupText(g, false)),
         removed: c.removed,
       },
     };

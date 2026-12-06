@@ -12,7 +12,7 @@
 
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
-import { lineCustomization } from "@/lib/integrations/trendyol/packageUtils";
+import { lineChoiceGroups, type ChoiceGroup } from "@/lib/integrations/trendyol/packageUtils";
 import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 
 type Size = 1 | 2 | 3 | 4;
@@ -167,8 +167,9 @@ function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
   out.push(R3(["ÜRÜN", "AD", "TUTAR"], SM, { b: true, u: true }));
   for (const it of d.items) {
     out.push(R3([it.name, `x${it.qty}`, price(it.total)], N, { b: true }));
-    // Seçimler kalın: ince yazı termal yazıcıda silik çıkıyordu.
-    if (it.details.length) out.push(T(`  ${it.details.join(", ")}`, N, { b: true }));
+    // Seçimler kalın (ince yazı termal yazıcıda silik çıkıyordu) ve her biri
+    // ayrı satırda: menülerde virgüllü tek satır okunmuyordu.
+    for (const d of it.details) out.push(T(`  • ${d}`, N, { b: true }));
     if (it.removed.length) {
       out.push(T(`  – ${it.removed.map((r) => r.toLocaleUpperCase("tr")).join(", ")} İSTEMİYOR`, N, { b: true }));
     }
@@ -189,9 +190,23 @@ function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
   return out;
 }
 
+// "Pide Seçimi: Kuşbaşılı + Kaşarlı" · fiyatlı seçimde "(+249,00)".
+export function choiceGroupText(g: ChoiceGroup, withPrice: boolean): string {
+  const items = g.items
+    .map((i) => `${i.name}${withPrice && i.price ? ` (+${price(i.price)})` : ""}`)
+    .join(" + ");
+  return g.label ? `${g.label}: ${items}` : items;
+}
+
 export function buildTrendyolReceipt(
   p: TrendyolPackage,
-  opts: { accountName: string; accepted: boolean; prepMinutes?: number; acceptError?: string },
+  opts: {
+    accountName: string;
+    accepted: boolean;
+    prepMinutes?: number;
+    acceptError?: string;
+    groupName?: (id: number) => string | undefined;
+  },
 ): ReceiptLine[] {
   const o = mapTrendyolPackageToOrder(p);
   return buildPlatformReceipt({
@@ -217,15 +232,12 @@ export function buildTrendyolReceipt(
     },
     items: p.lines.map((line) => {
       const qty = line.items?.length || 1;
-      const c = lineCustomization(line);
+      const c = lineChoiceGroups(line, opts.groupName);
       return {
         qty,
         name: line.name,
         total: (line.unitSellingPrice ?? line.price ?? 0) * qty,
-        details: [
-          ...c.modifiers.map((m) => `${m.name}${m.price ? ` (+${price(m.price)})` : ""}`),
-          ...c.extras.map((e) => `+ ${e.name}${e.price ? ` (+${price(e.price)})` : ""}`),
-        ],
+        details: c.groups.map((g) => choiceGroupText(g, true)),
         removed: c.removed,
       };
     }),

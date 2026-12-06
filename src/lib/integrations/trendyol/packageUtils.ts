@@ -31,6 +31,49 @@ export function lineCustomization(line: TrendyolPackageLine): LineCustomization 
   return out;
 }
 
+// Fiş için: seçimler Trendyol'daki seçim grubuna göre toplanır, grup başına
+// bir satır ("Pide Seçimi: Kuşbaşılı + Kaşarlı"). Düz liste menülerde
+// okunmuyordu ("Kaşarlı, Kaşarlı Olsun" hangisi pide, hangisi ek?). Grup adı
+// bilinmiyorsa (menü okunamadı) etiketsiz satır kalır. Ekstra malzeme ayrı satır.
+export interface ChoiceGroup {
+  label?: string;
+  items: { name: string; price: number }[];
+}
+
+export function lineChoiceGroups(
+  line: TrendyolPackageLine,
+  groupName: (id: number) => string | undefined = () => undefined,
+): { groups: ChoiceGroup[]; removed: string[] } {
+  const groups: ChoiceGroup[] = [];
+  const byId = new Map<number, ChoiceGroup>();
+  const extras: ChoiceGroup = { label: "Ekstra", items: [] };
+  const removed: string[] = [];
+  const take = (src: {
+    modifierProducts?: TrendyolModifierProduct[];
+    extraIngredients?: { name: string; price?: number }[];
+    removedIngredients?: { name: string }[];
+  }) => {
+    for (const e of src.extraIngredients ?? []) if (e.name) extras.items.push({ name: e.name, price: e.price ?? 0 });
+    for (const r of src.removedIngredients ?? []) if (r.name) removed.push(r.name);
+    for (const m of src.modifierProducts ?? []) {
+      if (m.name) {
+        const id = m.modifierGroupId;
+        let g = id != null ? byId.get(id) : undefined;
+        if (!g) {
+          g = { label: id != null ? groupName(id)?.trim() || undefined : undefined, items: [] };
+          if (id != null) byId.set(id, g);
+          groups.push(g);
+        }
+        g.items.push({ name: m.name, price: m.price ?? 0 });
+      }
+      take(m);
+    }
+  };
+  take(line);
+  if (extras.items.length) groups.push(extras);
+  return { groups, removed };
+}
+
 // İptal/tedarik edilemedi → ciroya ve sipariş sayısına girmez.
 export const NON_REVENUE_STATUSES = new Set(["Cancelled", "UnSupplied"]);
 
