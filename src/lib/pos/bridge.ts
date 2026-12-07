@@ -14,7 +14,7 @@ import TrendyolAutoJobModel from "@/models/TrendyolAutoJob";
 import { notifyPrintAgents } from "@/lib/pusher/server";
 import { readStationConfig } from "@/lib/printAgent/stations";
 import type { PrintStationConfig } from "@/lib/printAgent/stationTypes";
-import { backlogLines, stationBacklog, withItems, type TallyItem } from "@/lib/printAgent/backlog";
+import type { TallyItem } from "@/lib/printAgent/backlog";
 import type { PosQueueResult, PosStation, PosTicket, PosTicketItem, PosTicketRequest } from "./contract";
 import { buildPosTicket, POS_BANNER } from "./ticket";
 
@@ -70,15 +70,7 @@ export async function queuePosTickets(req: PosTicketRequest): Promise<PosQueueRe
         ]
       : [];
     const tally = tallyItems(t);
-    // Sayım bozulursa fiş yine basılsın: toplamsız.
-    const footer = await stationBacklog(s.id)
-      .then((b) => backlogLines(s.name, withItems(b, "salon", tally)))
-      .catch((err) => {
-        console.error("[stationBacklog]", err);
-        return [];
-      });
     const receipt = buildPosTicket(s.name, req, t, others);
-    receipt.splice(receipt.length - 1, 0, ...footer); // son boşluktan önce
     try {
       const r = await TrendyolAutoJobModel.updateOne(
         { packageId: `pos:${req.anahtar}:${i}:${t.istasyonId}` },

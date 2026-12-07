@@ -31,7 +31,7 @@ import {
   type StationTicketItem,
   type StationTicketOrder,
 } from "./receipt";
-import { backlogLines, stationBacklog, withItems, type TallyItem } from "./backlog";
+import type { TallyItem } from "./backlog";
 import { defaultStationConfig, type PrintStation, type PrintStationConfig } from "./stationTypes";
 
 const KEY = "printStations";
@@ -157,13 +157,6 @@ async function queueStationTickets(
       continue;
     }
     const tally = tallyOf.get(s.id) ?? [];
-    // Sayım bozulursa fiş yine basılsın: toplamsız.
-    const footer = await stationBacklog(s.id, ref)
-      .then((b) => backlogLines(s.name, withItems(b, "paket", tally)))
-      .catch((err) => {
-        console.error("[stationBacklog]", err);
-        return [];
-      });
     try {
       const r = await TrendyolAutoJobModel.updateOne(
         { packageId: `${key}:st:${s.id}` },
@@ -175,7 +168,7 @@ async function queueStationTickets(
             targetDevice: s.deviceId,
             printerName: s.printerName,
             printQueuedAt: new Date(),
-            receipt: buildStationTicket(s.name, order, own, others, footer),
+            receipt: buildStationTicket(s.name, order, own, others),
             tally: { station: s.id, channel: "paket", ref, items: tally },
           },
         },
