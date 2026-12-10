@@ -40,8 +40,68 @@ const PIN_FREE_APPROX = `<div style="transform:translate(-50%,-50%);width:22px;h
 // Konumu hiç bulunamayan pinsiz — göstermelik olarak dükkan çevresine konur.
 // Gri "?" → "yeri kesin değil, seçebilirsin ama konum güvenilmez" sinyali.
 const PIN_UNKNOWN = `<div style="transform:translate(-50%,-50%);display:grid;place-items:center;width:22px;height:22px;border-radius:9999px;background:#fff;border:3px dashed #94a3b8;color:#64748b;font:700 12px/1 system-ui,sans-serif;box-shadow:0 2px 4px rgba(0,0,0,.3)">?</div>`;
-const PIN_TAKEN = `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:#94a3b8;border:2px solid #fff;opacity:.65"></div>`;
-const PIN_MINE = `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:#65a30d;border:2px solid #fff;opacity:.8"></div>`;
+// Kuryedeki paket: köşeli kare + kuryenin baş harfleri, kurye renginde.
+// Kare şekli → "bu seçilemez, zaten birinde" (seçilebilir pinler yuvarlak).
+function courierPin(color: string, initials: string): string {
+  return `<div style="transform:translate(-50%,-50%);display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:${color};color:#fff;border:2px solid #fff;font:800 9px/1 system-ui,sans-serif;letter-spacing:-.02em;box-shadow:0 2px 4px rgba(0,0,0,.35)">${escapeHtml(initials)}</div>`;
+}
+
+// Kurye renkleri — seçim yeşili, bizim indigo ve pazaryeri turuncu/pembe/sarısıyla
+// karışmayacak tonlar. "Sen" her zaman lime (kendi paketin hemen ayrılsın).
+const MY_COLOR = "#65a30d";
+const COURIER_PALETTE = [
+  "#0891b2", // cyan
+  "#7c3aed", // mor
+  "#b91c1c", // koyu kırmızı
+  "#1d4ed8", // mavi
+  "#0d9488", // turkuaz
+  "#92400e", // kahve
+  "#c026d3", // fuşya
+  "#475569", // gri-mavi
+];
+
+// Adın kendisinden renk sırası → aynı kurye her gün aynı renk (ezberlenir).
+function nameHash(name: string): number {
+  let h = 0;
+  for (const ch of name.toLocaleLowerCase("tr-TR")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+// Ekrandaki kuryelere renk dağıt: önce adın kendi rengi; o an başka kuryede
+// kullanılıyorsa sıradaki boş renk (aynı ekranda iki kurye aynı renk olmasın).
+function assignCourierColors(names: string[], me: string | null): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<number>();
+  for (const n of [...names].sort((a, b) => a.localeCompare(b, "tr"))) {
+    if (n === me) {
+      out.set(n, MY_COLOR);
+      continue;
+    }
+    let i = nameHash(n) % COURIER_PALETTE.length;
+    for (let k = 0; k < COURIER_PALETTE.length && used.has(i); k++) {
+      i = (i + 1) % COURIER_PALETTE.length;
+    }
+    used.add(i);
+    out.set(n, COURIER_PALETTE[i]);
+  }
+  return out;
+}
+
+// "Ali Kaya" → "AK", "Mehmet" → "ME".
+function courierInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const raw =
+    parts.length >= 2 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] ?? "?").slice(0, 2);
+  return raw.toLocaleUpperCase("tr-TR");
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 const PIN_SHOP = `<div style="transform:translate(-50%,-50%);display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#0f172a;color:#fff;border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.35)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l2-4h16l2 4"/><path d="M4 7v13h16V7"/><path d="M9 20v-6h6v6"/></svg></div>`;
 
 // Pazaryeri paketi: kanal renginde dolu iğne + içinde kısa etiket (TY / YS / MG)
@@ -133,7 +193,7 @@ export function PoolMapSelect({
   const selPinned = selectable.filter((o) => o.customer.geo);
   const selPinless = selectable.filter((o) => !o.customer.geo);
   // Üstlenilmiş paketler — yalnızca claim modunda bağlam (seçilemez): başka
-  // kuryedekiler gri, bendekiler yeşil. Böylece hiç boş paket olmasa da harita
+  // kuryedekiler kendi renginde baş harfli kare, bendekiler yeşil. Böylece hiç boş paket olmasa da harita
   // "hangi paket ne tarafta" görünümü olarak kullanılabilir.
   const taken =
     mode === "claim" ? orders.filter((o) => !!o.courier) : [];
@@ -174,6 +234,22 @@ export function PoolMapSelect({
     const c = o.customer.geo ?? approxCoords[o.id];
     return c ? [{ o, lat: c.lat, lng: c.lng }] : [];
   });
+  // Haritadaki kuryeler: renk + baş harf + paket sayısı (açıklama kutusu için).
+  // Sen en başta, diğerleri ada göre.
+  const courierColors = assignCourierColors(
+    [...new Set(takenOnMap.map((t) => t.o.courier!))],
+    courier,
+  );
+  const couriersOnMap = [...courierColors.keys()]
+    .map((name) => ({
+      name,
+      color: courierColors.get(name)!,
+      initials: courierInitials(name),
+      count: takenOnMap.filter((t) => t.o.courier === name).length,
+      mine: name === courier,
+    }))
+    .sort((a, b) => (a.mine === b.mine ? a.name.localeCompare(b.name, "tr") : a.mine ? -1 : 1));
+  const courierKey = takenOnMap.map((t) => `${t.o.id}:${t.o.courier}`).join(",");
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -335,15 +411,27 @@ export function PoolMapSelect({
       }).addTo(layer);
     }
     for (const t of takenOnMap) {
-      const mine = t.o.courier === courier;
-      L.marker([t.lat, t.lng], {
+      const name = t.o.courier!;
+      const mine = name === courier;
+      const m = L.marker([t.lat, t.lng], {
         icon: L.divIcon({
           className: "",
-          html: mine ? PIN_MINE : PIN_TAKEN,
-          iconSize: [18, 18],
+          html: courierPin(courierColors.get(name) ?? MY_COLOR, courierInitials(name)),
+          iconSize: [24, 24],
         }),
-        interactive: false,
       }).addTo(layer);
+      // Dokununca: kimde + hangi sipariş + adres (seçim yok, sadece bilgi).
+      m.bindPopup(
+        `<div style="font-size:12px;line-height:1.4">
+          <div style="font-weight:800;color:${courierColors.get(name) ?? MY_COLOR}">${mine ? "Sende" : escapeHtml(name)}</div>
+          <div style="font-weight:700">#${escapeHtml(String(t.o.orderNumber))}</div>
+          <div style="color:#64748b">${escapeHtml(shortAddr(t.o))}</div>
+          <div style="margin-top:4px;border-top:1px solid #e2e8f0;padding-top:4px">${t.o.items
+            .map((i) => `<div>${escapeHtml(itemLabel(i))}</div>`)
+            .join("")}</div>
+        </div>`,
+        { closeButton: false, offset: [0, -8] },
+      );
     }
     for (const o of onMapStops) {
       const c = coordOf(o)!;
@@ -374,7 +462,7 @@ export function PoolMapSelect({
       m.on("click", () => toggleRef.current(o.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mapReady, selected, approxKey, fitKey, priorityKey]);
+  }, [open, mapReady, selected, approxKey, fitKey, priorityKey, courierKey]);
 
   if (!open) return null;
 
@@ -617,16 +705,17 @@ export function PoolMapSelect({
                 {ch === "own" ? "Bizim sipariş" : PLATFORM_NAME[ch]}
               </span>
             ))}
-            {takenOnMap.length > 0 && (
-              <>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-lime-600" /> Sende
+            {couriersOnMap.map((c) => (
+              <span key={c.name} className="flex items-center gap-1">
+                <span
+                  className="grid h-4 min-w-4 place-items-center rounded px-0.5 text-[8px] font-extrabold text-white"
+                  style={{ background: c.color }}
+                >
+                  {c.initials}
                 </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Başka kuryede
-                </span>
-              </>
-            )}
+                {c.mine ? "Sen" : c.name} ({c.count})
+              </span>
+            ))}
           </div>
         )}
       </div>

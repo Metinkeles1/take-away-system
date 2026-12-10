@@ -2199,6 +2199,16 @@ function PoolList({
   priorityOf: (o: Order) => PriorityLevel;
 }) {
   const freeCount = orders.filter((o) => !o.courier).length;
+  // İçeriği açık satırlar — paketi ÜSTLENMEDEN ürünleri görmek için (başka
+  // kuryedeki kilitli paket dahil). Satıra dokunmak hâlâ üstlenir; bu ayrı şerit.
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const toggleOpen = (id: string) =>
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   // Basılı tutulan kilitli satır — dolan çubuk bununla çizilir.
   const [holdingId, setHoldingId] = useState<string | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2297,9 +2307,20 @@ function PoolList({
         const pay = PAYMENT_LABEL[o.payment.method];
         const group = clusters[o.id];
         const itemCount = o.items.reduce((s, i) => s + i.quantity, 0);
+        const itemsOpen = openIds.has(o.id);
         return (
-          <button
+          <div
             key={o.id}
+            className={cn(
+              "overflow-hidden rounded-2xl ring-1",
+              mine
+                ? "bg-lime-50 ring-lime-300"
+                : claimedByOther
+                  ? "bg-slate-50 ring-slate-200"
+                  : "bg-white ring-slate-200",
+            )}
+          >
+          <button
             onClick={() => {
               if (!claimedByOther) onToggle(o);
             }}
@@ -2316,12 +2337,8 @@ function PoolList({
             onPointerCancel={canTakeOver ? cancelHold : undefined}
             onContextMenu={canTakeOver ? (e) => e.preventDefault() : undefined}
             className={cn(
-              "relative flex w-full items-center gap-3 overflow-hidden rounded-2xl px-3.5 py-3 text-left ring-1 transition select-none active:scale-[0.99]",
-              mine
-                ? "bg-lime-50 ring-lime-300"
-                : claimedByOther
-                  ? cn("bg-slate-50 ring-slate-200", !holding && "opacity-70")
-                  : "bg-white ring-slate-200",
+              "relative flex w-full items-center gap-3 overflow-hidden px-3.5 py-3 text-left transition select-none active:scale-[0.99]",
+              claimedByOther && !holding && "opacity-70",
             )}
           >
             {/* Basılı tutma ilerlemesi — dolunca paket bu kuryeye geçer. */}
@@ -2411,8 +2428,8 @@ function PoolList({
               {addressExtra(o) && (
                 <p className="truncate text-xs text-slate-500">{addressExtra(o)}</p>
               )}
-              <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                {itemCount} ürün · <span className="font-semibold text-slate-700">{money(o.total)}</span>
+              <p className="mt-1 text-xs font-semibold text-slate-700 tabular-nums">
+                {money(o.total)}
               </p>
               {claimedByOther && (
                 <p className="mt-1 flex items-start gap-1 text-xs text-slate-500">
@@ -2427,6 +2444,48 @@ function PoolList({
             {/* Süre kendi sütununda: etiketler satırı doldursa da kesilmez */}
             <ElapsedBadge createdAt={o.createdAt} level={priorityOf(o)} className="relative self-start" />
           </button>
+          {/* İçerik şeridi — dokununca ürünler açılır; paket üstlenilmez. */}
+          <button
+            onClick={() => toggleOpen(o.id)}
+            aria-expanded={itemsOpen}
+            className="flex w-full items-center gap-2 border-t border-slate-200/70 px-3.5 py-2 text-left transition active:bg-slate-100"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-slate-400" />
+            <span className="text-xs font-bold text-slate-700">{itemCount} ürün</span>
+            <span className="text-xs font-medium text-slate-400">
+              {itemsOpen ? "gizle" : "içeriği gör"}
+            </span>
+            <ChevronDown
+              className={cn(
+                "ml-auto h-4 w-4 text-slate-400 transition-transform",
+                itemsOpen && "rotate-180",
+              )}
+            />
+          </button>
+          {itemsOpen && (
+            <ul className="space-y-1.5 px-3.5 pb-3">
+              {o.items.map((item, i) => (
+                <li
+                  key={`${o.id}-${i}`}
+                  className="flex items-start gap-2.5 rounded-xl bg-white px-2.5 py-2 ring-1 ring-slate-100"
+                >
+                  <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-lg bg-slate-900 text-xs font-bold text-white">
+                    {item.quantity}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-800">
+                      {item.product.name}
+                      {item.portion && (
+                        <PortionBadge portion={item.portion} className="ml-1.5 align-middle" />
+                      )}
+                    </p>
+                    <ItemOptionChips item={item} className="mt-1" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          </div>
         );
       })}
     </div>
