@@ -44,6 +44,8 @@ const TrendyolAutoJobSchema = new Schema(
     printedAt: { type: Date },
     printedBy: { type: String },
     printError: { type: String },
+    // Paneldeki "fiş basılamadı" uyarısı kapatıldı (bkz. actions/printAlerts).
+    alertDismissedAt: { type: Date },
 
     // İstasyon fişinin sayım kaydı: istasyon, paket/salon, sipariş ref'i ve
     // ürün adetleri → sonraki fişlerin altındaki "ŞU AN BEKLEYEN" toplamı
@@ -61,7 +63,7 @@ export type TrendyolAutoJobDocument = InferSchemaType<typeof TrendyolAutoJobSche
 
 // Dev hot-reload'da eski şemalı model kalırsa yeni alanlar atılır — yeniden derle.
 const cachedJob = mongoose.models.TrendyolAutoJob as mongoose.Model<unknown> | undefined;
-if (process.env.NODE_ENV !== "production" && cachedJob && (!(cachedJob.schema.path("kind") as unknown as { enumValues?: string[] })?.enumValues?.includes("yemeksepeti") || !cachedJob.schema.path("tally"))) {
+if (process.env.NODE_ENV !== "production" && cachedJob && (!(cachedJob.schema.path("kind") as unknown as { enumValues?: string[] })?.enumValues?.includes("yemeksepeti") || !cachedJob.schema.path("tally") || !cachedJob.schema.path("alertDismissedAt"))) {
   mongoose.deleteModel("TrendyolAutoJob");
 }
 

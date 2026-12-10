@@ -98,14 +98,21 @@ async function catalogMatcher(): Promise<Matcher> {
     .sort((a, b) => b.n.length - a.n.length);
 
   const catMatch = (value?: string): Match | null => (value ? { category: value, productId: null, name: null } : null);
-  const fn: Matcher = (name) => {
-    const n = norm(name);
+  const one = (raw: string): Match | null => {
+    const n = norm(raw);
     if (!n) return null;
     return (
       exact.get(n) ??
       partial.find((p) => n.includes(p.n))?.m ??
       catMatch(catKeys.find((c) => n.includes(c.n))?.value)
     );
+  };
+  // "Kıymalı Pide + ayran (270ml)" gibi set ürünlerde asıl ürün "+"dan önceki
+  // kısımdır: önce onu eşleştir. Yoksa tam ad "Ayran"a takılıp içecek sayılıyor
+  // ve pide fırına hiç gitmiyordu (10.12 #11927843584).
+  const fn: Matcher = (name) => {
+    const main = name.split("+")[0];
+    return (main !== name ? one(main) : null) ?? one(name);
   };
   matcherCache = { at: Date.now(), fn };
   return fn;
@@ -228,6 +235,19 @@ export async function queueOrderStations(orderId: string, reprint = false): Prom
       panelItem(it, { category: it.product?.category ?? null, productId: it.product?.id ?? null }),
     ),
   );
+}
+
+// Panel siparişinin en son istasyon fişi (yoksa null): ne zaman istendi,
+// basıldı mı. "Fırın Gönder" düğmesi buna bakıp tekrar basmadan önce sorar.
+export async function lastOrderStation(orderId: string): Promise<{ at: Date; printed: boolean } | null> {
+  await connectDB();
+  const esc = orderId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const j = await TrendyolAutoJobModel.findOne({ packageId: { $regex: `^order-${esc}(-r\\d+)?:st:` } })
+    .sort({ createdAt: -1 })
+    .select("createdAt printedAt")
+    .lean<{ createdAt?: Date; printedAt?: Date }>();
+  if (!j?.createdAt) return null;
+  return { at: j.printedAt ?? j.createdAt, printed: !!j.printedAt };
 }
 
 // Trendyol paketi (kasa programının yoklamasında, kabulden sonra).

@@ -96,10 +96,15 @@ function Get-PrinterNames {
 }
 
 # Ayarlar'da secilen yazici; secilmediyse fis yazicisina benzeyen ilk yazici,
-# o da yoksa Windows varsayilani.
+# o da yoksa Windows varsayilani. Secilen yazici YOKSA baska yaziciya basma:
+# hata ver (site uyari gosterir, tekrar dener). Eskiden benzer adli yaziciya
+# sessizce gidiyordu -> firin fisi kayboluyordu.
 function Resolve-Printer([string]$wanted) {
   $installed = Get-PrinterNames
-  if ($wanted -and ($installed -contains $wanted)) { return $wanted }
+  if ($wanted) {
+    if ($installed -contains $wanted) { return $wanted }
+    throw ('Secilen yazici bu bilgisayarda yok: ' + $wanted)
+  }
   $real = $installed | Where-Object { $_ -notmatch 'PDF|XPS|Fax|OneNote|AnyDesk' }
   $hint = $real | Where-Object { $_ -match 'POS|Receipt|Thermal|Termal|XP-|TM-|80|58|Xprinter|Rongta|Gprinter|Bixolon|SRP|Epson TM' } | Select-Object -First 1
   if ($hint) { return $hint }
@@ -163,7 +168,6 @@ function Print-Receipt([string]$printer, $lines) {
   $doc = New-Object System.Drawing.Printing.PrintDocument
   $doc.PrinterSettings.PrinterName = $printer
   if (-not $doc.PrinterSettings.IsValid) { throw "Yazici bulunamadi: $printer" }
-  $doc.DocumentName = 'Kasa Fis'
   $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
   $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
 
@@ -270,7 +274,33 @@ function Print-Receipt([string]$printer, $lines) {
     $e.HasMorePages = $false
   })
 
+  # Kuyrukta bulmak icin her fise ayri ad.
+  $docName = 'Fis-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+  $doc.DocumentName = $docName
   try { $doc.Print() } finally { $doc.Dispose() }
+  Wait-Spooled $printer $docName
+}
+
+# Print() yalniz Windows kuyruguna birakir. Kablosuz yazici o an ulasilamazsa
+# fis kuyrukta takilir ama "basildi" sanilirdi. Kuyruktan cikmasini bekle;
+# takilirsa sil (yazici sonra donunce kendiliginden basip cift cikmasin) ve
+# hata ver -> site bir sonraki yoklamada yeniden gonderir.
+function Wait-Spooled([string]$printer, [string]$docName) {
+  if (-not (Get-Command Get-PrintJob -ErrorAction SilentlyContinue)) { return }
+  $deadline = (Get-Date).AddSeconds(15)
+  $state = 'kuyrukta bekliyor'
+  while ((Get-Date) -lt $deadline) {
+    $j = @(Get-PrintJob -PrinterName $printer -ErrorAction SilentlyContinue | Where-Object { $_.DocumentName -eq $docName })
+    if ($j.Count -eq 0) { return }
+    $st = [string]$j[0].JobStatus
+    if ($st -match 'Printed|Complete') { return }
+    if ($st -match 'Error|Offline|PaperOut|Blocked|UserIntervention') { $state = $st; break }
+    Start-Sleep -Milliseconds 400
+  }
+  foreach ($x in @(Get-PrintJob -PrinterName $printer -ErrorAction SilentlyContinue | Where-Object { $_.DocumentName -eq $docName })) {
+    try { Remove-PrintJob -InputObject $x -ErrorAction Stop } catch {}
+  }
+  throw ('Yazici yanit vermiyor (' + $state + '). Kapali ya da Wi-Fi kopuk olabilir.')
 }
 
 # --- Kurulum / kaldirma ------------------------------------------------------
@@ -526,6 +556,25 @@ $script:DeviceId = Get-DeviceId
 Write-Log ('Basladi. Surum ' + $script:MyHash.Substring(0, 8))
 
 $script:Printed = New-Object 'System.Collections.Generic.HashSet[string]'
+# Basilan fisler dosyada da tutulur: "bastim" haberi siteye ulasmadan program
+# yeniden baslarsa (guncelleme, elektrik) ayni fis ikinci kez basilmasin.
+$PrintedPath = Join-Path $AppDir 'printed.txt'
+try {
+  if (Test-Path $PrintedPath) {
+    $cut = (Get-Date).AddHours(-24).Ticks
+    $keep = @()
+    foreach ($ln in [IO.File]::ReadAllLines($PrintedPath)) {
+      $p = $ln.Split("`t")
+      if ($p.Count -eq 2 -and [long]$p[1] -ge $cut) { [void]$script:Printed.Add($p[0]); $keep += $ln }
+    }
+    [IO.File]::WriteAllLines($PrintedPath, [string[]]$keep)
+  }
+} catch { Write-Log ('Basilanlar listesi okunamadi: ' + $_.Exception.Message) }
+
+function Add-Printed([string]$id) {
+  [void]$script:Printed.Add($id)
+  try { [IO.File]::AppendAllText($PrintedPath, ($id + "`t" + (Get-Date).Ticks + "`r`n"), [Text.Encoding]::UTF8) } catch {}
+}
 $script:PrintersSentAt = [DateTime]::MinValue
 $script:UpdateBlockedUntil = [DateTime]::MinValue
 
@@ -553,6 +602,9 @@ function Invoke-SitePoll([bool]$urgent) {
     # Fisler
     $results = @()
     $printedAny = $false
+    # Bu turda yanit vermeyen yazici: ayni yaziciya giden diger fisler icin
+    # tekrar 15 sn bekleme (Trendyol kabul/kasa fisi gecikmesin), hemen bildir.
+    $badPrinters = @{}
     foreach ($job in @($resp.jobs)) {
       if (-not $job -or -not $job.id) { continue }
       if ($script:Printed.Contains([string]$job.id)) {
@@ -562,14 +614,17 @@ function Invoke-SitePoll([bool]$urgent) {
       # Istasyon fisi (Ocakbasi/Firin...) kendi yazicisini tasir; yoksa bilgisayarin yazicisi.
       $wanted = [string]$resp.printerName
       if ($job.printer) { $wanted = [string]$job.printer }
-      $printer = Resolve-Printer $wanted
+      $printer = $wanted
       try {
+        $printer = Resolve-Printer $wanted
+        if ($badPrinters.ContainsKey($printer)) { throw $badPrinters[$printer] }
         Print-Receipt $printer $job.lines
-        [void]$script:Printed.Add([string]$job.id)
+        Add-Printed ([string]$job.id)
         $results += @{ id = [string]$job.id; ok = $true }
         $printedAny = $true
         Write-Log ('Basildi: ' + $job.id + ' -> ' + $printer)
       } catch {
+        if ($printer) { $badPrinters[$printer] = $_.Exception.Message }
         $results += @{ id = [string]$job.id; ok = $false; error = ($printer + ': ' + $_.Exception.Message) }
         Write-Log ('Basilamadi: ' + $job.id + ' -> ' + $printer + ': ' + $_.Exception.Message)
       }

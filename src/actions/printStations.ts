@@ -7,6 +7,7 @@ import { getProducts } from "@/actions/products";
 import { getOpenAccountsByPhone, openAccountsExcluding } from "@/lib/orders/openAccounts";
 import { AGENT_ONLINE_MS } from "@/lib/printAgent/constants";
 import {
+  lastOrderStation,
   queueOrderStations,
   queueStationTest,
   readStationConfig,
@@ -149,8 +150,16 @@ export async function getActiveStationNames(): Promise<string[]> {
 }
 
 // Sipariş detayı "Mutfağa Gönder": istasyon fişlerini (yeniden) basar.
-export async function resendOrderToStations(orderId: string): Promise<Result & { queued?: number }> {
+// force=false iken fiş daha önce gönderildiyse basmaz, already döner → düğme sorar.
+export async function resendOrderToStations(
+  orderId: string,
+  force = false,
+): Promise<Result & { queued?: number; already?: { at: string; printed: boolean } }> {
   try {
+    if (!force) {
+      const last = await lastOrderStation(orderId);
+      if (last) return { ok: false, already: { at: last.at.toISOString(), printed: last.printed } };
+    }
     const queued = await queueOrderStations(orderId, true);
     if (queued === 0) {
       return { ok: false, error: "Bu siparişte istasyona giden ürün yok ya da istasyonlar kapalı" };

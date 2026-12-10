@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import AppSidebar from "./AppSidebar";
+import PrintAlertBar from "./PrintAlertBar";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { VisuallyHidden } from "radix-ui";
@@ -56,6 +57,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <span>PaketSipariş</span>
           </span>
         </header>
+
+        <PrintAlertBar />
 
         {/* Alt boşluk yok: sabit alt çubuğu olan sayfalar kendi payını bırakır. */}
         <main className="flex-1 min-h-0 overflow-hidden">

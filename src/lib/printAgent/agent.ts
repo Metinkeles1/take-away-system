@@ -46,7 +46,7 @@ import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 import { AGENT_ONLINE_MS } from "./constants";
 import { queueTrendyolStations, readStationConfig, stationsActive } from "./stations";
 import { packageGroupIds, trendyolGroupNames } from "@/lib/integrations/trendyol/modifierGroupNames";
-import { notifyPrintAgents } from "@/lib/pusher/server";
+import { notifyOrdersChanged, notifyPrintAgents } from "@/lib/pusher/server";
 import { autoMarkReadyTrendyolPackages } from "@/lib/trendyol/autoReady";
 
 const CONFIG_KEY = "printAgent";
@@ -61,10 +61,14 @@ const ACCEPT_LOCK_MS = 30_000;
 const MAX_ACCEPT_ATTEMPTS = 4;
 // Fiş kilidi: alan bilgisayar bu sürede "bastım" demezse başkası alabilir.
 const PRINT_LOCK_MS = 60_000;
-const MAX_PRINT_ATTEMPTS = 5;
+// Her deneme ~1 dk arayla (programın yoklaması) → yaklaşık 8 dk yeniden dener.
+export const MAX_PRINT_ATTEMPTS = 8;
 // Bundan eski bekleyen fiş basılmaz (yazdırma sonradan açılınca birikmiş fişler
-// topluca çıkmasın).
-const PRINT_MAX_AGE_MS = 10 * 60_000;
+// topluca çıkmasın). Kasa bilgisayarı / internet kısa süre gidip gelirse fiş
+// kaybolmasın diye 60 dk; geç basılan fişin başına "GECİKMELİ" yazılır.
+export const PRINT_MAX_AGE_MS = 60 * 60_000;
+// Fiş istendikten bu kadar sonra basılıyorsa başına uyarı eklenir.
+const PRINT_LATE_MS = 2 * 60_000;
 // İlk kurulumda / özellik yeni açılınca eski siparişler işlenmesin.
 const INTAKE_LOOKBACK_MS = 45 * 60_000;
 
@@ -224,7 +228,7 @@ export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<numb
   if (!orderIds.length) return 0;
   await connectDB();
   // Kasa programı o an "çevrimdışı" görünse de kuyruğa al: bu tek fırsat
-  // (sonraki deneme ancak sipariş yine değişirse olur). Program 10 dk içinde
+  // (sonraki deneme ancak sipariş yine değişirse olur). Program 60 dk içinde
   // dönerse basar, dönmezse fiş eskir (PRINT_MAX_AGE_MS) — biriken fiş basılmaz.
   const docs = await YemeksepetiOrderModel.find({ orderId: { $in: orderIds }, acceptStatus: "sent" }).lean<
     (YsOrderDoc & { acceptMinutes?: number | null })[]
@@ -510,16 +514,46 @@ export async function claimPrintJobs(device: PrintAgentDevice): Promise<PrintJob
         packageId: { $nin: jobs.map((j) => j.id) },
       },
       { $set: { printLockAt: new Date(now), printLockBy: device.deviceId } },
-      { sort: { printQueuedAt: 1 }, new: true, projection: { packageId: 1, receipt: 1, printerName: 1 } },
-    ).lean<{ packageId: string; receipt?: ReceiptLine[]; printerName?: string }>();
+      {
+        sort: { printQueuedAt: 1 },
+        new: true,
+        projection: { packageId: 1, receipt: 1, printerName: 1, createdAt: 1, printQueuedAt: 1, kind: 1 },
+      },
+    ).lean<{
+      packageId: string;
+      receipt?: ReceiptLine[];
+      printerName?: string;
+      createdAt?: Date;
+      printQueuedAt?: Date;
+      kind?: string;
+    }>();
     if (!doc) break;
+    // Trendyol kaydı kabulde açılır, fiş sonra istenebilir → fişin istendiği an.
+    // Diğerleri kuyruğa girerken açılır (elle "Tekrar dene" printQueuedAt'i yeniler).
+    const askedAt = doc.kind === "order" || !doc.kind ? doc.printQueuedAt : doc.createdAt;
     jobs.push({
       id: doc.packageId,
-      lines: doc.receipt ?? [],
+      lines: withLateBanner(doc.receipt ?? [], askedAt, now),
       ...(doc.printerName ? { printer: doc.printerName } : {}),
     });
   }
   return jobs;
+}
+
+// Kasa bilgisayarı / yazıcı bir süre ulaşılamaz olduysa fiş geç basılır:
+// mutfak bunu anlasın diye en üste çerçeveli uyarı.
+function withLateBanner(lines: ReceiptLine[], askedAt: Date | undefined, now: number): ReceiptLine[] {
+  if (!askedAt || now - new Date(askedAt).getTime() < PRINT_LATE_MS) return lines;
+  const saat = new Date(askedAt).toLocaleTimeString("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return [
+    { k: "t", x: `GECİKMELİ FİŞ · istendi ${saat}`, s: 2, b: true, a: "c", box: true },
+    { k: "sp", h: 4 },
+    ...lines,
+  ];
 }
 
 export async function ackPrintJobs(
@@ -545,4 +579,6 @@ export async function ackPrintJobs(
           ),
     ),
   );
+  // Panellerdeki "fiş basılamadı" uyarısı hemen görünsün.
+  if (results.some((r) => !r.ok)) await notifyOrdersChanged("print-failed");
 }

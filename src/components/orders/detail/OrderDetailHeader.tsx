@@ -93,7 +93,21 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
 
   const handleSendStations = async () => {
     setSending(true);
-    const r = await resendOrderToStations(order.id).catch(() => ({ ok: false, error: undefined }));
+    let r: { ok: boolean; error?: string; already?: { at: string; printed: boolean } } =
+      await resendOrderToStations(order.id).catch(() => ({ ok: false, error: undefined }));
+    // Fiş daha önce gönderildiyse yanlışlıkla ikinci kez basılmasın (10.12 #6709).
+    if (r.already) {
+      const saat = new Date(r.already.at).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+      const name = stations.length === 1 ? stations[0] : "Mutfak";
+      const msg = r.already.printed
+        ? `${name} fişi bu sipariş için saat ${saat}'de zaten basıldı.\nTekrar basılsın mı?`
+        : `${name} fişi saat ${saat}'de gönderildi ama henüz basılamadı (yeniden deneniyor).\nYine de yeni fiş gönderilsin mi?`;
+      if (!window.confirm(msg)) {
+        setSending(false);
+        return;
+      }
+      r = await resendOrderToStations(order.id, true).catch(() => ({ ok: false, error: undefined }));
+    }
     setSending(false);
     if (r.ok) toast.success(`${stations.join(" / ")} fişi gönderildi`);
     else toast.error(r.error ?? "Mutfak fişleri gönderilemedi");
