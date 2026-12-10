@@ -8,15 +8,14 @@ import type { TrendyolCategoryEarning } from "@/actions/trendyolDashboard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MEAL_CARD_PROVIDER_CUT } from "@/lib/commission";
 import { cn, formatCurrency } from "@/lib/utils";
-import { ACCOUNT_DOT_CLASS, accountColor } from "@/lib/integrations/trendyol/accountColors";
+import { accountColor } from "@/lib/integrations/trendyol/accountColors";
 
 import {
   EPSILON,
   METHOD_META,
-  accountSummaries,
-  type AccountSummary,
   METHOD_ORDER,
   isLate,
+  orderTakeHome,
   ownNet,
   orderParts,
   scopeFromKey,
@@ -72,15 +71,22 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
   const rows = useMemo(() => (report ? buildRows(report, orders) : []), [report, orders]);
   const net = rows.reduce((s, r) => s + r.amount, 0);
   const corp = report ? buildCorporateRow(report) : null;
-  const accounts = useMemo(() => accountSummaries(orders), [orders]);
-  // Şerit yalnız defterden bir satır seçiliyken diğerlerini soldurur (kanal/kurye seçimi değil).
-  const fadeOthers = rows.some((r) => r.key === filter.scope?.key);
   const selected = filter.scope?.key;
   // Listesi olmayan satırlar (kurumsal) yalnız açılır/kapanır, listeyi süzmez.
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Detaylar açık mı — tercih tarayıcıda hatırlanır. Sunucu çiziminde iskelet
+  // gösterildiği için ilk değerin sunucu/tarayıcı farkı ekrana yansımaz.
+  const [showDetails, setShowDetails] = useState(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem(DETAILS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   const select = (scope: LedgerScope | undefined) =>
     onFilter({ ...filter, scope: scope && selected !== scope.key ? scope : undefined, state: undefined });
+  const selectKey = (key: string, name?: string) => select(scopeFromKey(key, name));
 
   if (isLoading || !report) {
     return (
@@ -159,124 +165,146 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
     );
   };
 
+  const ownRows = rows.filter((r) => r.key.startsWith("own-"));
+  const ownTotal = ownRows.reduce((s, r) => s + r.amount, 0);
+  const hasPlatforms = rows.some((r) => r.key.startsWith("ty-") || r.key.startsWith("ys-")) || hasPlatformData(report);
+  // Platform yoksa açılışta gösterilecek bir şey kalmaz → detay kendiliğinden açık.
+  const detailsOpen = showDetails || !hasPlatforms;
+  const toggleDetails = () => {
+    const next = !showDetails;
+    setShowDetails(next);
+    try {
+      localStorage.setItem(DETAILS_KEY, next ? "1" : "0");
+    } catch {
+      // gizli sekme vb. — tercih kaydedilmez, sorun değil
+    }
+  };
+  const stateFilter = (s: "open" | "late" | "cancelled") =>
+    onFilter({ ...filter, scope: undefined, state: filter.state === s ? undefined : s });
+
   return (
-    <div className="flex flex-col">
-      {/* Net toplam + günün kısa özeti */}
-      <div className="flex flex-col gap-1 px-5 pt-5">
-        <span className="text-xs font-medium text-muted-foreground">Eline geçen net</span>
-        <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-3xl font-bold tracking-tight tabular-nums">{formatCurrency(net)}</span>
-          {change != null && (
-            <span
-              className={cn(
-                "text-xs font-medium tabular-nums",
-                change > 0 ? "text-emerald-600 dark:text-emerald-400" : change < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground",
+    <div className="flex flex-col gap-3 p-3 sm:p-3.5">
+      {/* Kapanmadan önce bakılacaklar — yalnız varsa, tek satır */}
+      {(report.openAmount > EPSILON || (courierPending != null && courierPending > EPSILON)) && (
+        <div className="flex flex-col gap-0.5 rounded-xl border border-amber-300/70 bg-amber-50/70 px-1.5 py-1 dark:border-amber-800/60 dark:bg-amber-950/25">
+          <Notice
+            icon={Bike}
+            tone="warn"
+            label="Kuryelerde teslim edilmemiş"
+            value={courierPending && courierPending > EPSILON ? formatCurrency(courierPending) : null}
+          />
+          <Notice
+            icon={Receipt}
+            tone="warn"
+            label="Açık hesap · tahsil edilmedi"
+            value={report.openAmount > EPSILON ? `${report.openCount} · ${formatCurrency(report.openAmount)}` : null}
+            active={filter.state === "open"}
+            onClick={() => stateFilter("open")}
+          />
+        </div>
+      )}
+
+      <PlatformSummary report={report} orders={orders} selected={selected} onSelect={selectKey} />
+
+      {!hasPlatforms && rows.length === 0 && !corp && (
+        <p className="py-10 text-center text-sm text-muted-foreground">Bu gün tahsilat yok</p>
+      )}
+
+      {hasPlatforms && (
+        <button
+          type="button"
+          onClick={toggleDetails}
+          aria-expanded={detailsOpen}
+          className="flex min-h-11 items-center justify-center gap-2 rounded-xl border bg-muted/40 text-sm font-semibold transition-colors hover:bg-muted"
+        >
+          {detailsOpen ? "Detayları gizle" : "Detayları göster"}
+          <ChevronDown className={cn("size-4 transition-transform", detailsOpen && "rotate-180")} />
+        </button>
+      )}
+
+      {detailsOpen && (
+        <>
+          <TrendyolDetailCard report={report} orders={orders} selected={selected} onSelect={selectKey} />
+          <YemeksepetiDetailCard report={report} selected={selected} onSelect={selectKey} />
+
+          {/* Kendi siparişler — yöntem satırları (tıkla → liste süzülür) */}
+          {(ownRows.length > 0 || corp) && (
+            <div className="flex flex-col rounded-2xl border p-1.5">
+              {ownRows.length > 0 && (
+                <>
+                  <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-1">
+                    <BrandBadge letter="K" className="bg-green-600 text-white" />
+                    <span className="flex-1 text-[15px] font-bold">Kendi siparişler</span>
+                    <span className="text-[15px] font-extrabold tabular-nums">{formatCurrency(ownTotal)}</span>
+                  </div>
+                  {ownRows.map(renderRow)}
+                </>
               )}
-              title={`Geçen hafta aynı gün ciro: ${formatCurrency(comparison!.totalRevenue)}`}
-            >
-              {change > 0 ? "▲" : change < 0 ? "▼" : ""} %{Math.abs(change)} geçen haftaya göre
-            </span>
+              {corp && (
+                <div className={cn("flex flex-col", ownRows.length > 0 && "mt-1 border-t pt-1.5")}>
+                  <span className="px-3 pb-1 text-[11px] font-medium text-muted-foreground">
+                    Açık hesaba yazılan · nete dahil değil
+                  </span>
+                  {renderRow(corp)}
+                </div>
+              )}
+            </div>
           )}
-        </span>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {report.packageCount} paket · ort. sepet {formatCurrency(report.avgBasket)}
-          {avgDur != null && ` · ort. teslim ${Math.round(avgDur)} dk`}
-        </span>
-        <div className="mt-2 flex flex-col gap-0.5 rounded-lg bg-muted/50 px-3 py-2 sm:grid sm:grid-cols-3 sm:gap-2 sm:bg-transparent sm:p-0">
-          <Stat label="Ciro" hint="Müşterilerin ödediği" value={cuts.revenue} />
-          <Stat label="Platform kesintisi" hint="Trendyol + Yemeksepeti komisyon ve ücretleri" value={-cuts.commission} />
-          <Stat label="Yemek k. kesintisi" hint="Sağlayıcı %10" value={-cuts.mealCut} />
-        </div>
-      </div>
 
-      {/* Dağılım şeridi — satırların renk noktaları açıklamasıdır */}
-      {net > EPSILON && (
-        <div className="mx-5 mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full">
-          {rows.map((r) => (
-            <span
-              key={r.key}
-              title={`${r.label}: ${formatCurrency(r.amount)} (%${Math.round((r.amount / net) * 100)})`}
-              className={cn("h-full transition-opacity", fadeOthers && selected !== r.key && "opacity-30")}
-              style={{ width: `${(r.amount / net) * 100}%`, background: r.color }}
-            />
-          ))}
-        </div>
+          {/* Günün özeti */}
+          <div className="flex flex-col gap-2 rounded-2xl bg-muted/50 px-3.5 py-3">
+            <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">Günün özeti</span>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <span className="text-sm">Toplam eline geçen net</span>
+              <span className="text-lg font-extrabold tabular-nums">{formatCurrency(net)}</span>
+            </div>
+            {change != null && (
+              <span
+                className={cn(
+                  "-mt-1.5 self-end text-xs font-medium tabular-nums",
+                  change > 0 ? "text-emerald-600 dark:text-emerald-400" : change < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground",
+                )}
+                title={`Geçen hafta aynı gün ciro: ${formatCurrency(comparison!.totalRevenue)}`}
+              >
+                {change > 0 ? "▲" : change < 0 ? "▼" : ""} %{Math.abs(change)} geçen haftaya göre
+              </span>
+            )}
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {report.packageCount} paket · ort. sepet {formatCurrency(report.avgBasket)}
+              {avgDur != null && ` · ort. teslim ${Math.round(avgDur)} dk`}
+            </span>
+            <div className="flex flex-col gap-0.5 sm:grid sm:grid-cols-3 sm:gap-2">
+              <Stat label="Ciro" hint="Müşterilerin ödediği" value={cuts.revenue} />
+              <Stat label="Platform kesintisi" hint="Trendyol + Yemeksepeti komisyon ve ücretleri" value={-cuts.commission} />
+              <Stat label="Yemek k. kesintisi" hint="Sağlayıcı %10" value={-cuts.mealCut} />
+            </div>
+            <div className="-mx-1.5 flex flex-col">
+              <Notice
+                icon={Clock}
+                tone="bad"
+                label={`Geç teslim · ${targetMin} dk üstü`}
+                value={late > 0 ? String(late) : null}
+                active={filter.state === "late"}
+                onClick={() => stateFilter("late")}
+              />
+              <Notice
+                icon={Ban}
+                tone="bad"
+                label="İptal · toplama dahil değil"
+                value={
+                  report.cancelledCount > 0
+                    ? cancelledAmount > EPSILON
+                      ? `${report.cancelledCount} · ${formatCurrency(cancelledAmount)}`
+                      : String(report.cancelledCount)
+                    : null
+                }
+                active={filter.state === "cancelled"}
+                onClick={() => stateFilter("cancelled")}
+              />
+            </div>
+          </div>
+        </>
       )}
-
-      <ReceiptCard
-        report={report}
-        orders={orders}
-        active={selected === "ty-receipt"}
-        onShowOrders={() => select(scopeFromKey("ty-receipt"))}
-      />
-
-      <YemeksepetiCard report={report} />
-
-      <AccountsCard
-        accounts={accounts}
-        selected={selected}
-        onSelect={(a) => select(scopeFromKey(`ty-acc-${a.id}`, a.name))}
-      />
-
-      {/* Defter satırları */}
-      <div className="mt-3 flex flex-col px-2">
-        {rows.length === 0 && (
-          <p className="py-10 text-center text-sm text-muted-foreground">Bu gün tahsilat yok</p>
-        )}
-        {rows.map(renderRow)}
-      </div>
-
-      {/* Kurumsal — açık hesap, nete dahil değil */}
-      {corp && (
-        <div className="mx-2 mt-2 flex flex-col border-t pt-2">
-          <span className="px-3 pb-1 text-[11px] font-medium text-muted-foreground">
-            Açık hesaba yazılan · nete dahil değil
-          </span>
-          {renderRow(corp)}
-        </div>
-      )}
-
-      {/* Kapanmadan önce bakılacaklar */}
-      <div className="mx-5 mt-3 mb-5 flex flex-col gap-1 border-t pt-3">
-        <Notice
-          icon={Receipt}
-          tone="warn"
-          label="Açık hesap · tahsil edilmedi"
-          value={report.openAmount > EPSILON ? `${report.openCount} · ${formatCurrency(report.openAmount)}` : null}
-          active={filter.state === "open"}
-          onClick={() => onFilter({ ...filter, scope: undefined, state: filter.state === "open" ? undefined : "open" })}
-        />
-        <Notice
-          icon={Bike}
-          tone="warn"
-          label="Kuryelerde teslim edilmemiş"
-          value={courierPending && courierPending > EPSILON ? formatCurrency(courierPending) : null}
-        />
-        <Notice
-          icon={Clock}
-          tone="bad"
-          label={`Geç teslim · ${targetMin} dk üstü`}
-          value={late > 0 ? String(late) : null}
-          active={filter.state === "late"}
-          onClick={() => onFilter({ ...filter, scope: undefined, state: filter.state === "late" ? undefined : "late" })}
-        />
-        <Notice
-          icon={Ban}
-          tone="bad"
-          label="İptal · toplama dahil değil"
-          value={
-            report.cancelledCount > 0
-              ? cancelledAmount > EPSILON
-                ? `${report.cancelledCount} · ${formatCurrency(cancelledAmount)}`
-                : String(report.cancelledCount)
-              : null
-          }
-          active={filter.state === "cancelled"}
-          onClick={() =>
-            onFilter({ ...filter, scope: undefined, state: filter.state === "cancelled" ? undefined : "cancelled" })
-          }
-        />
-      </div>
     </div>
   );
 }
@@ -378,171 +406,804 @@ function Steps({ steps, className }: { steps: Step[]; className?: string }) {
   );
 }
 
-// Gün sonu toplu nakit fiş — yalnız Trendyol ONLINE kredi kartı siparişleri.
-// Yemek kartı (online/kod) ve kapıda ödemeler fişe girmez. Fiş tutarı = müşterinin
-// ödediği (indirimsiz tutar − restoran kampanya indirimi). Rapor bunu taşımıyorsa
-// (eski snapshot) sipariş arşivinden toplanır. Kapalı gelir (yer kaplamasın);
-// tıklayınca fişten bankaya köprü dökümü ve "siparişleri göster" açılır.
-function ReceiptCard({
+// Açılış ekranı — her gün bakılan dört rakam + nakit fiş:
+//   Trendyol: bankaya yatacak / kapıda aldım · Yemeksepeti: aynı ikisi.
+//   bankaya = platformun ödemesi: online − TÜM kesintiler (kapıda siparişlerin
+//             komisyonu da buradan düşer)
+//   kapıda  = kapıda alınan paranın tamamı (gün sonu fişiyle karşılaştırılan)
+// Rakamlar platform API'sinden (gün kapatılınca dondurulan rapor). İşletme
+// kırılımı siparişlerden oranlanır → satırların toplamı karttaki rakamla aynı.
+// Hücreye tıkla → sağdaki liste süzülür. Ayrıntı "Detayları göster"de.
+const DETAILS_KEY = "gunSonu.details";
+
+function hasPlatformData(report: EndOfDayReport): boolean {
+  const ty = trendyolNet(report.trendyol);
+  return (ty.available && ((report.trendyol?.orderCount ?? 0) > 0 || ty.total > EPSILON)) || yemeksepetiNet(report.yemeksepeti).available;
+}
+
+interface TyAccountAgg {
+  id: string;
+  name: string;
+  color: string;
+  bankEst: number; // siparişlerden tahmini bankaya yatacak (oran için)
+  onlineCount: number;
+  doorCount: number;
+  kasa: number;
+  receipt: number;
+  receiptCount: number;
+}
+
+function tyAccountAggs(orders: EndOfDayOrder[]): TyAccountAgg[] {
+  const map = new Map<string, TyAccountAgg>();
+  for (const o of orders) {
+    if (o.channel !== "trendyol" || !o.account || o.status === "cancelled") continue;
+    const a = map.get(o.account.id) ?? {
+      id: o.account.id,
+      name: o.account.name,
+      color: o.account.color,
+      bankEst: 0,
+      onlineCount: 0,
+      doorCount: 0,
+      kasa: 0,
+      receipt: 0,
+      receiptCount: 0,
+    };
+    if (o.onDoor) {
+      a.doorCount++;
+      a.kasa += o.method === "meal_card" ? o.total * (1 - MEAL_CARD_PROVIDER_CUT) : o.total;
+      // Kapıda siparişin komisyonu Trendyol'un yatıracağından düşer.
+      if (o.net != null) a.bankEst -= Math.max(o.total - o.net, 0);
+    } else {
+      a.onlineCount++;
+      a.bankEst += orderTakeHome(o) ?? 0;
+      if (o.method === "online") {
+        a.receipt += o.total;
+        a.receiptCount++;
+      }
+    }
+    map.set(o.account.id, a);
+  }
+  return [...map.values()].sort((x, y) => y.onlineCount + y.doorCount - (x.onlineCount + x.doorCount));
+}
+
+// Toplamı parçalara oranla böl; ağırlık yoksa sipariş sayısına göre.
+function share(total: number, weights: number[], fallback: number[]): number[] {
+  const w = weights.reduce((s, x) => s + Math.max(x, 0), 0) > EPSILON ? weights.map((x) => Math.max(x, 0)) : fallback;
+  const sum = w.reduce((s, x) => s + x, 0);
+  return w.map((x) => (sum > 0 ? (total * x) / sum : 0));
+}
+
+// Kapıda alınanın ödeme türüne göre dağılımı: Nakit / Kart / Yemek kartı (fişteki
+// brüt tutar). Kodla yemek kartında sağlayıcı %10 keser → ayrı eksi satır; böylece
+// satırların toplamı karttaki "Kapıda aldım" rakamıyla aynı olur.
+const DOOR_LABELS: Record<string, string> = { cash: "Nakit", card: "Kart", meal_card: "Yemek kartı" };
+const DOOR_ORDER = ["cash", "card", "meal_card"];
+
+function doorParts(items: { method: string; amount: number }[], mealCut: number) {
+  const sums = new Map<string, number>();
+  for (const it of items) {
+    const k = DOOR_LABELS[it.method] ? it.method : "other";
+    sums.set(k, (sums.get(k) ?? 0) + it.amount);
+  }
+  const parts = [...sums.entries()]
+    .filter(([, v]) => v > EPSILON)
+    .sort(([a], [b]) => (DOOR_ORDER.indexOf(a) + 1 || 9) - (DOOR_ORDER.indexOf(b) + 1 || 9))
+    .map(([k, amount]) => ({ label: DOOR_LABELS[k] ?? "Diğer", amount }));
+  if (mealCut > EPSILON) parts.push({ label: "Yemek kartı %10", amount: -mealCut });
+  return parts;
+}
+
+function tyDoorParts(orders: EndOfDayOrder[], mealCut: number) {
+  return doorParts(
+    orders
+      .filter((o) => o.channel === "trendyol" && o.onDoor && o.status !== "cancelled")
+      .map((o) => ({ method: o.method, amount: o.total })),
+    mealCut,
+  );
+}
+
+const fmtSigned = (v: number) => (v < 0 ? `−${formatCurrency(-v)}` : formatCurrency(v));
+
+function BrandBadge({ letter, className }: { letter: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded-lg text-[13px] font-extrabold", className)}
+    >
+      {letter}
+    </span>
+  );
+}
+
+interface MoneyCell {
+  key: string;
+  label: string;
+  amount: number;
+  hint: string;
+  tone: "bank" | "door";
+  approx?: boolean;
+  muted?: boolean;
+  // Kapıda: ödeme türüne göre dağılım (gün sonu fişleriyle karşılaştırmak için).
+  parts?: { label: string; amount: number }[];
+}
+
+interface AccountLine {
+  key: string;
+  name: string;
+  color: string;
+  bank: number;
+  door: number;
+}
+
+function PlatformSummary({
   report,
   orders,
-  active,
-  onShowOrders,
+  selected,
+  onSelect,
 }: {
   report: EndOfDayReport;
   orders: EndOfDayOrder[];
-  active: boolean;
-  onShowOrders: () => void;
+  selected: string | undefined;
+  onSelect: (key: string, name?: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const cc = report.trendyol?.available ? report.trendyol.earnings?.creditCard : undefined;
-  const fromOrders = useMemo(() => {
-    let paid = 0;
-    let discount = 0;
-    let count = 0;
-    for (const o of orders) {
-      if (o.channel !== "trendyol" || o.method !== "online" || o.status === "cancelled") continue;
-      paid += o.total;
-      discount += o.discount;
-      count++;
-    }
-    return { paid, discount, count };
-  }, [orders]);
-  if (!cc || cc.count === 0) return null;
+  const accs = useMemo(() => tyAccountAggs(orders), [orders]);
+  if (!hasPlatformData(report)) return null;
 
-  const paid = cc.customerPaid ?? (fromOrders.count > 0 ? fromOrders.paid : cc.gross);
-  const discount = cc.customerPaid != null ? cc.gross - cc.customerPaid : fromOrders.discount;
-  // Köprü, aşağıdaki "Trendyol · bankaya yatacak" satırıyla AYNI rakamda biter:
-  // kredi kartı neti + online yemek kartı neti − kapıda siparişlerin komisyonu.
   const ty = trendyolNet(report.trendyol);
-  const ticketNet = report.trendyol?.earnings?.ticket?.bankNet ?? 0;
-  const steps: Step[] = [
-    { label: "Sipariş tutarı (indirimsiz)", amount: paid + discount },
-    ...(discount > EPSILON ? [{ label: "Kampanya indirimi", amount: -discount }] : []),
-    { label: "Fiş tutarı · müşterinin ödediği", amount: paid, total: true },
-    { label: "Trendyol komisyonu", amount: -Math.max(paid - cc.trendyolNet, 0) },
-    { label: "Kredi kartı siparişlerinin neti", amount: cc.bankNet, total: true },
-    ...(ticketNet > EPSILON ? [{ label: "+ Online yemek kartı neti", amount: ticketNet }] : []),
-    ...(ty.doorCommission > EPSILON
-      ? [{ label: "Kapıda siparişlerin komisyonu", amount: -ty.doorCommission }]
-      : []),
-    { label: "Bankaya yatacak (toplam)", amount: ty.bankNet, total: true },
-  ];
+  const tyOn = ty.available && ((report.trendyol?.orderCount ?? 0) > 0 || ty.total > EPSILON);
+  const ys = report.yemeksepeti;
+  const ysn = yemeksepetiNet(ys);
+  const ysOn = !!ys && ysn.available;
+  const tb = tyBreaks(report);
+  // Sayılar hakediş dökümünden; o yoksa (eski kayıt) siparişlerden.
+  const tyLive = orders.filter((o) => o.channel === "trendyol" && o.status !== "cancelled");
+  const tyDoorCount = tb.door.count || tyLive.filter((o) => o.onDoor).length;
+  const tyOnlineCount = tb.card.count + tb.ticket.count || tyLive.filter((o) => !o.onDoor).length;
+
+  const tyBank = tyOn ? ty.bankNet : 0;
+  const ysBank = ysOn ? ysn.bankNet : 0;
+  const bankTotal = tyBank + ysBank;
+  const both = tyOn && ysOn;
+  const tyPct = both && bankTotal > EPSILON ? Math.min(Math.max((tyBank / bankTotal) * 100, 0), 100) : 0;
+
+  // İkinci işletmeden sipariş geldiyse işletme başına satırlar.
+  const accountLines: AccountLine[] =
+    tyOn && accs.length >= 2
+      ? (() => {
+          const bank = share(ty.bankNet, accs.map((a) => a.bankEst), accs.map((a) => a.onlineCount + a.doorCount));
+          const door = share(ty.onsiteNet, accs.map((a) => a.kasa), accs.map((a) => a.doorCount));
+          return accs.map((a, i) => ({
+            key: `ty-acc-${a.id}`,
+            name: a.name,
+            color: accountHex(a.color),
+            bank: bank[i],
+            door: door[i],
+          }));
+        })()
+      : [];
+  const singleName = accs.length === 1 ? accs[0].name : null;
+
+  const cc = report.trendyol?.earnings?.creditCard;
+  const receiptCount = tyOn ? (cc?.count ?? 0) : 0;
+  const receiptPaid = cc ? (cc.customerPaid ?? cc.gross) : 0;
+  const receiptAccs = accs.length >= 2 ? accs.filter((a) => a.receiptCount > 0) : [];
+
   return (
-    <div
-      className={cn(
-        "mx-4 mt-4 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40",
-        active && "ring-2 ring-amber-400",
-      )}
-    >
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left"
-      >
-        <Receipt className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm leading-tight font-medium">Nakit fiş kesilecek</span>
-          <span className="text-xs text-muted-foreground">Online kart · {cc.count} sipariş</span>
+    <>
+      {/* Platformlardan bankana yatacak — toplam */}
+      <div className="flex flex-col gap-1 rounded-2xl bg-foreground px-4 pt-3.5 pb-3 text-background">
+        <span className="text-xs font-medium opacity-75">Platformlardan bankana yatacak</span>
+        <span className="text-[32px] leading-tight font-extrabold tracking-tight tabular-nums">
+          {ysOn && ysn.estimated && "~"}
+          {fmtSigned(bankTotal)}
         </span>
-        <span className="text-base font-bold whitespace-nowrap tabular-nums sm:text-lg">{formatCurrency(paid)}</span>
-        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-2 border-t border-amber-300/60 px-3 pt-2 pb-3 dark:border-amber-800/60">
-          <Steps steps={steps} />
-          <p className="text-xs text-muted-foreground">
-            Fişi müşterinin ödediği tutara kes. Yemek kartı ve kapıda ödemeler fişe girmez.
-          </p>
+        {both && (
+          <>
+            <div className="mt-1.5 flex h-1.5 gap-0.75 overflow-hidden rounded-full">
+              <span className="h-full rounded-full bg-orange-400" style={{ width: `${tyPct}%` }} />
+              <span className="h-full flex-1 rounded-full bg-red-400" />
+            </div>
+            <div className="flex justify-between text-[11px] tabular-nums opacity-75">
+              <span>Trendyol %{Math.round(tyPct)}</span>
+              <span>Yemeksepeti %{100 - Math.round(tyPct)}</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {tyOn && (
+        <PlatformCard
+          letter="T"
+          name={singleName ? `Trendyol · ${singleName}` : "Trendyol"}
+          count={report.trendyol?.orderCount ?? 0}
+          headerClass="bg-orange-500"
+          letterClass="bg-white text-orange-600"
+          borderClass="border-orange-200 dark:border-orange-900"
+          bank={{
+            key: "ty-bank",
+            label: "Bankaya yatacak",
+            amount: ty.bankNet,
+            hint: `${tyOnlineCount} online`,
+            tone: "bank",
+          }}
+          door={{
+            key: "ty-door",
+            label: "Kapıda aldım",
+            amount: ty.onsiteNet,
+            hint: tyDoorCount > 0 ? `${tyDoorCount} kapıda` : "kapıda yok",
+            tone: "door",
+            muted: tyDoorCount === 0 && ty.onsiteNet <= EPSILON,
+            parts: tyDoorParts(orders, tb.door.providerCut),
+          }}
+          accounts={accountLines}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      )}
+
+      {ysOn && (
+        <PlatformCard
+          letter="Y"
+          name="Yemeksepeti"
+          count={ys.orderCount}
+          headerClass="bg-red-600"
+          letterClass="bg-white text-red-600"
+          borderClass="border-red-200 dark:border-red-900"
+          bank={{
+            key: "ys-bank",
+            label: "Bankaya yatacak",
+            amount: ysn.bankNet,
+            hint: `${ys.online.count} online${ysn.estimated ? " · tahmini" : ""}`,
+            tone: "bank",
+            approx: ysn.estimated,
+          }}
+          door={{
+            key: "ys-door",
+            label: "Kapıda aldım",
+            amount: ysn.onsiteNet,
+            hint: ys.onDoor.count > 0 ? `${ys.onDoor.count} kapıda` : "kapıda yok",
+            tone: "door",
+            muted: ys.onDoor.count === 0,
+            parts: doorParts(
+              yemeksepetiMethods(ys)
+                .filter((m) => m.onDoor)
+                .map((m) => ({ method: m.key, amount: m.paid })),
+              0,
+            ),
+          }}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      )}
+
+      {/* Nakit fiş — yalnız Trendyol online kredi kartı; her işletme kendi fişini keser */}
+      {receiptCount > 0 && (
+        <div
+          className={cn(
+            "flex flex-col rounded-2xl bg-amber-100/80 dark:bg-amber-950/40",
+            selected === "ty-receipt" && "ring-2 ring-amber-400",
+          )}
+        >
           <button
             type="button"
-            onClick={onShowOrders}
-            className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-md px-2 text-xs font-medium text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-950/70"
+            onClick={() => onSelect("ty-receipt")}
+            aria-pressed={selected === "ty-receipt"}
+            title={selected === "ty-receipt" ? "Liste filtresini kaldır" : "Siparişleri listede göster"}
+            className="flex min-h-14 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-amber-200/50 dark:hover:bg-amber-900/30"
           >
-            <ListFilter className="size-3.5" />
-            {active ? "Liste filtresini kaldır" : "Siparişleri listede göster"}
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-amber-600 dark:text-amber-400">
+              <Receipt className="size-4.5" />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-bold">Nakit fiş kes</span>
+              <span className="truncate text-[11px] text-amber-900/80 dark:text-amber-200/80">
+                Trendyol online kart · {receiptCount} sipariş
+              </span>
+            </span>
+            <span className="text-xl font-extrabold tracking-tight whitespace-nowrap tabular-nums">
+              {formatCurrency(receiptPaid)}
+            </span>
           </button>
+          {receiptAccs.length > 0 && (
+            <div className="flex flex-col px-3.5 pb-2.5">
+              {receiptAccs.map((a) => (
+                <div key={a.id} className="flex items-center gap-2 py-0.5 text-xs">
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: accountHex(a.color) }} />
+                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                  <span className="text-amber-900/80 tabular-nums dark:text-amber-200/80">{a.receiptCount} sipariş</span>
+                  <span className="w-20 text-right font-semibold tabular-nums">{formatCurrency(a.receipt)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function PlatformCard({
+  letter,
+  name,
+  count,
+  headerClass,
+  letterClass,
+  borderClass,
+  bank,
+  door,
+  accounts = [],
+  selected,
+  onSelect,
+}: {
+  letter: string;
+  name: string;
+  count: number;
+  headerClass: string;
+  letterClass: string;
+  borderClass: string;
+  bank: MoneyCell;
+  door: MoneyCell;
+  accounts?: AccountLine[];
+  selected: string | undefined;
+  onSelect: (key: string, name?: string) => void;
+}) {
+  return (
+    <div className={cn("overflow-hidden rounded-2xl border bg-card", borderClass)}>
+      <div className={cn("flex items-center gap-2.5 px-3.5 py-2.5 text-white", headerClass)}>
+        <BrandBadge letter={letter} className={letterClass} />
+        <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{name}</span>
+        <span className="shrink-0 rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+          {count} sipariş
+        </span>
+      </div>
+      <div className="grid grid-cols-2">
+        <MoneyCellButton cell={bank} active={selected === bank.key} onSelect={onSelect} />
+        <MoneyCellButton cell={door} active={selected === door.key} onSelect={onSelect} className="border-l" />
+      </div>
+      {accounts.length > 0 && (
+        <div className="flex flex-col border-t px-1.5 py-1">
+          <div className="flex gap-2 px-2 pt-0.5 pb-1 text-[11px] text-muted-foreground">
+            <span className="flex-1">İşletme</span>
+            <span className="w-22 text-right">Bankaya</span>
+            <span className="w-20 text-right">Kapıda</span>
+          </div>
+          {accounts.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              onClick={() => onSelect(a.key, a.name)}
+              aria-pressed={selected === a.key}
+              className={cn(
+                "flex min-h-10 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs hover:bg-muted/60 sm:min-h-0",
+                selected === a.key && "bg-muted font-medium ring-1 ring-border",
+              )}
+            >
+              <span className="size-2 shrink-0 rounded-full" style={{ background: a.color }} />
+              <span className="min-w-0 flex-1 truncate">{a.name}</span>
+              <span className="w-22 text-right font-semibold tabular-nums">{fmtSigned(a.bank)}</span>
+              <span className="w-20 text-right font-semibold tabular-nums">{formatCurrency(a.door)}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-// Trendyol işletme kırılımı (2+ işletme): kim kaç sipariş getirdi, eline ne
-// kaldı. Siparişlerden toplanır (sipariş bazlı hakediş) — defter toplamıyla
-// kuruş farkı olabilir. Satıra tıkla → liste o işletmeye süzülür.
-function AccountsCard({
-  accounts,
+function MoneyCellButton({
+  cell,
+  active,
+  onSelect,
+  className,
+}: {
+  cell: MoneyCell;
+  active: boolean;
+  onSelect: (key: string) => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(cell.key)}
+      aria-pressed={active}
+      title={active ? "Liste filtresini kaldır" : "Siparişleri listede göster"}
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5 px-3.5 py-3 text-left transition-colors hover:bg-muted/50",
+        active && "bg-muted",
+        className,
+      )}
+    >
+      <span
+        className={cn(
+          "text-xs font-semibold",
+          cell.tone === "bank" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400",
+        )}
+      >
+        {cell.label}
+      </span>
+      <span
+        className={cn(
+          "truncate text-[22px] leading-tight font-extrabold tracking-tight tabular-nums",
+          cell.muted && "text-muted-foreground/60",
+        )}
+      >
+        {cell.approx && "~"}
+        {fmtSigned(cell.amount)}
+      </span>
+      <span className="truncate text-[11px] text-muted-foreground">{cell.hint}</span>
+      {cell.parts && cell.parts.length > 0 && (
+        <span className="mt-1 flex flex-col gap-0.5 border-t pt-1.5">
+          {cell.parts.map((p) => (
+            <span key={p.label} className="flex justify-between gap-2 text-xs">
+              <span className={cn("truncate", p.amount < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground")}>
+                {p.label}
+              </span>
+              <span className={cn("font-semibold whitespace-nowrap tabular-nums", p.amount < 0 && "text-rose-600 dark:text-rose-400")}>
+                {fmtSigned(p.amount)}
+              </span>
+            </span>
+          ))}
+        </span>
+      )}
+    </button>
+  );
+}
+
+// Detay kartının başlığı (marka rengi) + "listede göster".
+function DetailCard({
+  letter,
+  title,
+  headerClass,
+  letterClass,
+  borderClass,
+  listKey,
   selected,
   onSelect,
+  children,
 }: {
-  accounts: AccountSummary[];
+  letter: string;
+  title: string;
+  headerClass: string;
+  letterClass: string;
+  borderClass: string;
+  listKey: string;
   selected: string | undefined;
-  onSelect: (a: AccountSummary) => void;
+  onSelect: (key: string) => void;
+  children: React.ReactNode;
 }) {
-  if (accounts.length === 0) return null;
-  const totalCount = accounts.reduce((s, a) => s + a.count, 0);
-  const estimated = accounts.some((a) => a.estimated);
+  const active = selected === listKey;
   return (
-    <div className="mx-4 mt-3 flex flex-col rounded-lg border px-1 py-1.5">
-      <div className="flex items-baseline justify-between gap-2 px-2 pb-1">
-        <span className="text-xs font-medium text-muted-foreground">Trendyol işletmeleri</span>
-        <span className="text-[11px] text-muted-foreground">Sipariş · Eline kalan</span>
+    <div className={cn("overflow-hidden rounded-2xl border bg-card", borderClass)}>
+      <div className={cn("flex items-center gap-2.5 px-3.5 py-2 text-white", headerClass)}>
+        <BrandBadge letter={letter} className={letterClass} />
+        <span className="flex-1 text-[15px] font-bold">{title}</span>
       </div>
-      {accounts.map((a) => {
-        const key = `ty-acc-${a.id}`;
-        const active = selected === key;
-        const share = totalCount > 0 ? Math.round((a.count / totalCount) * 100) : 0;
-        return (
-          <div key={a.id} className={cn("rounded-md", active && "bg-muted/60 ring-1 ring-border")}>
-            <button
-              type="button"
-              onClick={() => onSelect(a)}
-              aria-pressed={active}
-              className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60 sm:min-h-0"
-            >
-              <span className={cn("size-2.5 shrink-0 rounded-full", ACCOUNT_DOT_CLASS[accountColor(a.color)])} />
-              <span className="min-w-0 flex-1 truncate font-medium">{a.name}</span>
-              <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">
-                {a.count} <span className="hidden sm:inline">(%{share})</span>
-              </span>
-              <span className="w-24 text-right font-semibold whitespace-nowrap tabular-nums">
-                {formatCurrency(a.takeHome)}
-              </span>
-            </button>
-            {active && (
-              <div className="flex flex-col gap-0.5 px-2 pt-0.5 pb-2 pl-6 text-xs text-muted-foreground">
-                <div className="flex justify-between gap-3">
-                  <span>Müşterilerin ödediği</span>
-                  <span className="tabular-nums">{formatCurrency(a.paid)}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span>Komisyon ve kesintiler</span>
-                  <span className="tabular-nums text-rose-600 dark:text-rose-400">
-                    −{formatCurrency(Math.max(a.paid - a.takeHome, 0))}
-                  </span>
-                </div>
-                <div className="mt-0.5 flex justify-between gap-3 border-t pt-1 font-semibold text-foreground">
-                  <span>Eline kalan</span>
-                  <span className="tabular-nums">{formatCurrency(a.takeHome)}</span>
-                </div>
-                <span className="pt-1">
-                  {a.online} online · {a.onDoor} kapıda · ort. sepet {formatCurrency(a.count ? a.paid / a.count : 0)}
-                </span>
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {estimated && (
-        <p className="px-2 pt-1 text-[11px] text-muted-foreground">
-          Bazı siparişlerin hakedişi henüz kesinleşmedi; tahmini komisyonla hesaplandı.
-        </p>
-      )}
+      <div className="flex flex-col gap-3.5 px-3.5 pt-3 pb-3">
+        {children}
+        <button
+          type="button"
+          onClick={() => onSelect(listKey)}
+          aria-pressed={active}
+          className={cn(
+            "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold hover:bg-muted",
+            active && "bg-muted ring-1 ring-border",
+          )}
+        >
+          <ListFilter className="size-3.5" />
+          {active ? "Liste filtresini kaldır" : "Siparişleri listede göster"}
+        </button>
+      </div>
     </div>
   );
 }
+
+// Renkli hesap kutusu (yeşil = bankaya, sarı = kapıda).
+function CalcBox({ title, tone, steps }: { title: string; tone: "bank" | "door"; steps: Step[] }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-1 rounded-xl px-3 py-2.5",
+        tone === "bank" ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/30",
+      )}
+    >
+      <span
+        className={cn(
+          "text-[11px] font-bold tracking-wide uppercase",
+          tone === "bank" ? "text-emerald-800 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300",
+        )}
+      >
+        {title}
+      </span>
+      {steps.map((st) => (
+        <div
+          key={st.label}
+          className={cn(
+            "flex justify-between gap-3 text-[13px]",
+            st.total && "mt-0.5 border-t border-current/15 pt-1 text-sm font-extrabold",
+            !st.total && st.amount < 0 && "text-rose-700 dark:text-rose-400",
+          )}
+        >
+          <span className="min-w-0">{st.label}</span>
+          <span className="whitespace-nowrap tabular-nums">
+            {st.amount < 0 ? `−${formatCurrency(-st.amount)}` : formatCurrency(st.amount)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Alınan / kesinti / net tablosu (ödeme türüne göre).
+function MethodTable({
+  rows,
+  total,
+}: {
+  rows: { key: string; label: string; count: number; paid: number; fees: number; net: number; approx?: boolean }[];
+  total?: { paid: number; fees: number; net: number };
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">Ödeme türüne göre</span>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-2.5 gap-y-1 text-xs tabular-nums">
+        <span className="text-muted-foreground">Tür</span>
+        <span className="text-right text-muted-foreground">Alınan</span>
+        <span className="text-right text-muted-foreground">Kesinti</span>
+        <span className="text-right text-muted-foreground">Net</span>
+        {rows.map((m) => (
+          <div key={m.key} className="contents">
+            <span className="min-w-0 truncate">
+              {m.label} <span className="text-muted-foreground">· {m.count}</span>
+            </span>
+            <span className="text-right">{formatCurrency(m.paid)}</span>
+            <span className="text-right text-rose-600 dark:text-rose-400">
+              {m.approx && "~"}−{formatCurrency(m.fees)}
+            </span>
+            <span className="text-right font-semibold">{formatCurrency(m.net)}</span>
+          </div>
+        ))}
+        {total && rows.length > 1 && (
+          <>
+            <span className="mt-0.5 border-t pt-1 font-bold">Toplam</span>
+            <span className="mt-0.5 border-t pt-1 text-right font-bold">{formatCurrency(total.paid)}</span>
+            <span className="mt-0.5 border-t pt-1 text-right font-bold text-rose-600 dark:text-rose-400">
+              −{formatCurrency(total.fees)}
+            </span>
+            <span className="mt-0.5 border-t pt-1 text-right font-bold">{formatCurrency(total.net)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Trendyol hesabı: ödeme türüne göre kesinti, bankaya yatacak nasıl çıktı,
+// kapıda alınanlar (nakit/kart/kod), nakit fiş tutarı (indirim varsa).
+function TrendyolDetailCard({
+  report,
+  orders,
+  selected,
+  onSelect,
+}: {
+  report: EndOfDayReport;
+  orders: EndOfDayOrder[];
+  selected: string | undefined;
+  onSelect: (key: string) => void;
+}) {
+  const ty = trendyolNet(report.trendyol);
+  if (!ty.available || ((report.trendyol?.orderCount ?? 0) === 0 && ty.total <= EPSILON)) return null;
+  const tb = tyBreaks(report);
+  const bank = addBreak(tb.card, tb.ticket);
+  const cc = report.trendyol?.earnings?.creditCard;
+  const receiptPaid = cc ? (cc.customerPaid ?? cc.gross) : 0;
+  const receiptDiscount = cc && cc.customerPaid != null ? Math.max(cc.gross - cc.customerPaid, 0) : 0;
+  const doorSubs = tySubs(orders, true);
+  const methods = [
+    { key: "card", label: "Online kart", b: tb.card },
+    { key: "ticket", label: "Online yemek kartı", b: tb.ticket },
+    { key: "door", label: "Kapıda", b: tb.door },
+  ]
+    .filter((m) => m.b.count > 0)
+    .map((m) => ({
+      key: m.key,
+      label: m.label,
+      count: m.b.count,
+      paid: m.b.paid,
+      fees: m.b.commission + m.b.providerCut,
+      net: m.b.net,
+    }));
+  const sum = methods.reduce((a, m) => ({ paid: a.paid + m.paid, fees: a.fees + m.fees, net: a.net + m.net }), {
+    paid: 0,
+    fees: 0,
+    net: 0,
+  });
+  const onlineCuts = bank.commission + bank.providerCut;
+
+  return (
+    <DetailCard
+      letter="T"
+      title="Trendyol · hesap"
+      headerClass="bg-orange-500"
+      letterClass="bg-white text-orange-600"
+      borderClass="border-orange-200 dark:border-orange-900"
+      listKey="ch-trendyol"
+      selected={selected}
+      onSelect={onSelect}
+    >
+      {tb.hasEarnings && methods.length > 0 && <MethodTable rows={methods} total={sum} />}
+
+      {tb.hasEarnings && (
+        <CalcBox
+          title="Bankaya yatacak nasıl çıktı"
+          tone="bank"
+          steps={[
+            { label: "Online ödenen", amount: bank.paid },
+            ...(onlineCuts > EPSILON
+              ? [
+                  {
+                    label: bank.providerCut > EPSILON ? "Online komisyon + yemek kartı %10" : "Online komisyon",
+                    amount: -onlineCuts,
+                  },
+                ]
+              : []),
+            ...(ty.doorCommission > EPSILON
+              ? [{ label: "Kapıda siparişlerin komisyonu", amount: -ty.doorCommission }]
+              : []),
+            { label: "= Bankaya yatacak", amount: ty.bankNet, total: true },
+          ]}
+        />
+      )}
+
+      {(doorSubs.length > 0 || ty.onsiteNet > EPSILON) && (
+        <CalcBox
+          title="Kapıda aldıkların"
+          tone="door"
+          steps={[
+            ...doorSubs.map((s) => ({ label: `${s.label} · ${s.count} sipariş`, amount: s.amount })),
+            ...(tb.door.providerCut > EPSILON
+              ? [{ label: "Kodla yemek kartı kesintisi (%10)", amount: -tb.door.providerCut }]
+              : []),
+            { label: "= Kapıda aldım", amount: ty.onsiteNet, total: true },
+          ]}
+        />
+      )}
+
+      {cc && cc.count > 0 && receiptDiscount > EPSILON && (
+        <CalcBox
+          title="Nakit fiş tutarı"
+          tone="door"
+          steps={[
+            { label: "Sipariş tutarı (indirimsiz)", amount: receiptPaid + receiptDiscount },
+            { label: "Kampanya indirimi", amount: -receiptDiscount },
+            { label: "= Fiş tutarı", amount: receiptPaid, total: true },
+          ]}
+        />
+      )}
+    </DetailCard>
+  );
+}
+
+function YemeksepetiDetailCard({
+  report,
+  selected,
+  onSelect,
+}: {
+  report: EndOfDayReport;
+  selected: string | undefined;
+  onSelect: (key: string) => void;
+}) {
+  const ys = report.yemeksepeti;
+  if (!ys || !yemeksepetiNet(ys).available) return null;
+  return (
+    <DetailCard
+      letter="Y"
+      title="Yemeksepeti · hesap"
+      headerClass="bg-red-600"
+      letterClass="bg-white text-red-600"
+      borderClass="border-red-200 dark:border-red-900"
+      listKey="ch-yemeksepeti"
+      selected={selected}
+      onSelect={onSelect}
+    >
+      <YemeksepetiDetails ys={ys} />
+    </DetailCard>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</span>
+      {children}
+    </div>
+  );
+}
+
+// Yemeksepeti hesabı: ödeme türü başına alınan → kesinti → net, kesinti
+// kalemleri, bankaya yatacak nasıl çıktı, kapıda alınan.
+function YemeksepetiDetails({ ys }: { ys: NonNullable<EndOfDayReport["yemeksepeti"]> }) {
+  const n = yemeksepetiNet(ys);
+  const methods = yemeksepetiMethods(ys);
+  const earned = methods.reduce((s, m) => s + m.net, 0);
+  const breakdown: Step[] = [];
+  if (ys.commission > EPSILON) breakdown.push({ label: "Komisyon", amount: -ys.commission });
+  if (ys.joker > EPSILON) breakdown.push({ label: "Joker ücreti", amount: -ys.joker });
+  if (ys.tax > EPSILON) breakdown.push({ label: "KDV (kesintilerin)", amount: -ys.tax });
+  if (ys.otherFees > EPSILON) breakdown.push({ label: "Joker, KDV ve diğer (döküm bekleniyor)", amount: -ys.otherFees });
+  if (ys.otherFees < -EPSILON) breakdown.push({ label: "Yemeksepeti'nin ödediği pay", amount: -ys.otherFees });
+  if (ys.estimatedFees > EPSILON)
+    breakdown.push({ label: `Tahmini kesinti · ${ys.estimatedCount} sipariş`, amount: -ys.estimatedFees });
+  breakdown.push({ label: "Toplam kesinti", amount: -ys.fees, total: true });
+
+  return (
+    <>
+      <MethodTable
+        rows={methods.map((m) => ({
+          key: m.key,
+          label: m.label,
+          count: m.count,
+          paid: m.paid,
+          fees: m.fees,
+          net: m.net,
+          approx: m.estimatedCount > 0,
+        }))}
+        total={{ paid: ys.customerPaid, fees: ys.fees, net: earned }}
+      />
+
+      <Section title="Kesinti kalemleri">
+        <Steps steps={breakdown} />
+      </Section>
+
+      <CalcBox
+        title="Bankaya yatacak nasıl çıktı"
+        tone="bank"
+        steps={[
+          { label: "Online ödenen", amount: ys.online.paid },
+          {
+            label: ys.onDoor.count > 0 ? "Tüm siparişlerin kesintisi (kapıda dahil)" : "Kesintiler",
+            amount: -ys.fees,
+          },
+          { label: "= Bankaya yatacak", amount: n.bankNet, total: true },
+        ]}
+      />
+
+      {ys.onDoor.count > 0 && (
+        <CalcBox
+          title="Kapıda aldıkların"
+          tone="door"
+          steps={[{ label: `= Kapıda aldım · ${ys.onDoor.count} sipariş`, amount: n.onsiteNet, total: true }]}
+        />
+      )}
+
+      {n.bankNet < -EPSILON && (
+        <p className="text-xs text-rose-600 dark:text-rose-400">
+          Kesinti online ödemelerden fazla: Yemeksepeti aradaki {formatCurrency(-n.bankNet)} tutarı senden alacak
+          (sonraki ödemeden düşer).
+        </p>
+      )}
+      {ys.vendorDiscount > EPSILON && (
+        <p className="text-xs text-muted-foreground">
+          Senin karşıladığın indirim {formatCurrency(ys.vendorDiscount)} müşterinin ödediğinden zaten düşülü.
+        </p>
+      )}
+      {ys.estimatedCount > 0 && (
+        <p className="text-xs text-muted-foreground">
+          ~ {ys.estimatedCount} siparişin kesintisi henüz kesinleşmedi, tahmini. Kesinleşince kendiliğinden düzelir.
+        </p>
+      )}
+    </>
+  );
+}
+
+// İşletme rengi → nokta rengi (satır içi stil için).
+const ACCOUNT_HEX: Record<string, string> = {
+  orange: "#f97316",
+  blue: "#3b82f6",
+  green: "#22c55e",
+  purple: "#a855f7",
+  pink: "#ec4899",
+  teal: "#14b8a6",
+};
+const accountHex = (c: string) => ACCOUNT_HEX[accountColor(c)];
 
 function Notice({
   icon: Icon,
@@ -735,7 +1396,7 @@ function buildRows(report: EndOfDayReport, orders: EndOfDayOrder[]): Row[] {
       : undefined;
     rows.push({
       key: `own-${r.key}`,
-      label: `Kendi · ${m.short}`,
+      label: m.short,
       count: r.count,
       amount: r.amount - cut,
       color: m.color,
@@ -779,166 +1440,6 @@ function ysSubs(ys: NonNullable<EndOfDayReport["yemeksepeti"]>, group: "online" 
   return ys.lines
     .filter((l) => l.group === group)
     .map((l) => ({ label: l.label, count: l.count, amount: l.gross }));
-}
-
-// Yemeksepeti kesinti dökümü: müşterilerin ödediği → komisyon / joker / KDV →
-// eline kalan. Kesinleşmemiş siparişlerin kesintisi ayrı "tahmini" satırda.
-// Yemeksepeti kartı — iki ayrı soru, aynı sonuç:
-//   1) Ne kazandım? ödeme türü başına alınan − kesinti = net
-//   2) Para nerede? kasada (kapıda alınanın tamamı) + hesaba yatacak
-//      (online − TÜM kesintiler). 1 ve 2'nin toplamı birebir aynı olmalı.
-function YemeksepetiCard({ report }: { report: EndOfDayReport }) {
-  const [open, setOpen] = useState(false);
-  const ys = report.yemeksepeti;
-  const n = yemeksepetiNet(ys);
-  if (!ys || !n.available) return null;
-  const methods = yemeksepetiMethods(ys);
-  const earned = methods.reduce((s, m) => s + m.net, 0);
-  const placed = n.bankNet + n.onsiteNet;
-  const balanced = Math.abs(earned - placed) < 1;
-  const fmtSigned = (v: number) => (v < 0 ? `−${formatCurrency(-v)}` : formatCurrency(v));
-
-  const breakdown: Step[] = [];
-  if (ys.commission > EPSILON) breakdown.push({ label: "Komisyon", amount: -ys.commission });
-  if (ys.joker > EPSILON) breakdown.push({ label: "Joker ücreti", amount: -ys.joker });
-  if (ys.tax > EPSILON) breakdown.push({ label: "KDV (kesintilerin)", amount: -ys.tax });
-  if (ys.otherFees > EPSILON) breakdown.push({ label: "Joker, KDV ve diğer (döküm bekleniyor)", amount: -ys.otherFees });
-  if (ys.otherFees < -EPSILON) breakdown.push({ label: "Yemeksepeti'nin ödediği pay", amount: -ys.otherFees });
-  if (ys.estimatedFees > EPSILON)
-    breakdown.push({ label: `Tahmini kesinti · ${ys.estimatedCount} sipariş`, amount: -ys.estimatedFees });
-  breakdown.push({ label: "Toplam kesinti", amount: -ys.fees, total: true });
-
-  return (
-    <div className="mx-4 mt-3 rounded-lg border border-red-200 bg-red-50/60 dark:border-red-900 dark:bg-red-950/30">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left"
-      >
-        <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white">
-          Y
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm leading-tight font-medium">Yemeksepeti hesabına yatıracak</span>
-          <span className="text-xs text-muted-foreground">
-            online − tüm kesintiler · net kazanç {n.estimated && "~"}
-            {formatCurrency(earned)}
-          </span>
-        </span>
-        <span className="text-base font-bold whitespace-nowrap tabular-nums sm:text-lg">
-          {n.estimated && "~"}
-          {fmtSigned(n.bankNet)}
-        </span>
-        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 border-t border-red-200/70 px-3 pt-2 pb-3 dark:border-red-900/60">
-          {/* 1) Ne kazandım */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-              Ne kazandım · ödeme türüne göre
-            </span>
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-2 gap-y-0.5 text-xs tabular-nums">
-              <span className="text-muted-foreground">Tür</span>
-              <span className="text-right text-muted-foreground">Alınan</span>
-              <span className="text-right text-muted-foreground">Kesinti</span>
-              <span className="text-right text-muted-foreground">Net</span>
-              {methods.map((m) => (
-                <div key={m.key} className="contents">
-                  <span className="min-w-0 truncate">
-                    {m.label} <span className="text-muted-foreground">· {m.count}</span>
-                  </span>
-                  <span className="text-right">{formatCurrency(m.paid)}</span>
-                  <span className="text-right text-rose-600 dark:text-rose-400">
-                    {m.estimatedCount > 0 && "~"}−{formatCurrency(m.fees)}
-                  </span>
-                  <span className="text-right font-medium">{formatCurrency(m.net)}</span>
-                </div>
-              ))}
-              <span className="mt-0.5 border-t pt-1 font-semibold">Toplam</span>
-              <span className="mt-0.5 border-t pt-1 text-right font-semibold">{formatCurrency(ys.customerPaid)}</span>
-              <span className="mt-0.5 border-t pt-1 text-right font-semibold text-rose-600 dark:text-rose-400">
-                −{formatCurrency(ys.fees)}
-              </span>
-              <span className="mt-0.5 border-t pt-1 text-right font-semibold">{formatCurrency(earned)}</span>
-            </div>
-          </div>
-
-          {/* Kesinti kalemleri */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-              Kesinti kalemleri
-            </span>
-            <Steps steps={breakdown} />
-          </div>
-
-          {/* 2) Para nerede */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Para nerede</span>
-            <div className="flex flex-col gap-0.5 text-xs">
-              <div className="flex justify-between gap-3 text-muted-foreground">
-                <span>Online ödenen (Yemeksepeti&apos;de)</span>
-                <span className="whitespace-nowrap tabular-nums">{formatCurrency(ys.online.paid)}</span>
-              </div>
-              <div className="flex justify-between gap-3 text-muted-foreground">
-                <span>Tüm siparişlerin kesintisi (kapıda dahil)</span>
-                <span className="whitespace-nowrap tabular-nums text-rose-600 dark:text-rose-400">
-                  −{formatCurrency(ys.fees)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3 rounded bg-red-100/70 px-1.5 py-1 font-bold dark:bg-red-950/60">
-                <span>= Hesabına yatacak</span>
-                <span className="whitespace-nowrap tabular-nums">
-                  {n.estimated && "~"}
-                  {fmtSigned(n.bankNet)}
-                </span>
-              </div>
-              {ys.onDoor.count > 0 && (
-                <div className="flex justify-between gap-3">
-                  <span>+ Kasada · kapıda alınanın tamamı</span>
-                  <span className="whitespace-nowrap tabular-nums">{formatCurrency(n.onsiteNet)}</span>
-                </div>
-              )}
-              <div
-                className={cn(
-                  "mt-0.5 flex justify-between gap-3 border-t pt-1 font-semibold",
-                  !balanced && "text-rose-600 dark:text-rose-400",
-                )}
-              >
-                <span>{balanced ? "✓ Toplam = net kazanç" : "⚠ Toplam net kazançla tutmuyor"}</span>
-                <span className="whitespace-nowrap tabular-nums">{formatCurrency(placed)}</span>
-              </div>
-            </div>
-          </div>
-
-          {ys.onDoor.count > 0 && (
-            <p className="rounded-md bg-amber-100/70 px-2 py-1.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
-              Kapıda siparişlerin kesintisi ({formatCurrency(ys.onDoor.fees)}) kasadan çıkmaz; Yemeksepeti hesaba
-              yatıracağından düşer. Kasada {formatCurrency(n.onsiteNet)} olmalı.
-            </p>
-          )}
-          {n.bankNet < -EPSILON && (
-            <p className="text-xs text-rose-600 dark:text-rose-400">
-              Kesinti online ödemelerden fazla: Yemeksepeti aradaki {formatCurrency(-n.bankNet)} tutarı senden
-              alacak (sonraki ödemeden düşer).
-            </p>
-          )}
-          {ys.vendorDiscount > EPSILON && (
-            <p className="text-xs text-muted-foreground">
-              Senin karşıladığın indirim {formatCurrency(ys.vendorDiscount)} müşterinin ödediğinden zaten düşülü.
-            </p>
-          )}
-          {ys.estimatedCount > 0 && (
-            <p className="text-xs text-muted-foreground">
-              ~ {ys.estimatedCount} siparişin hesabını Yemeksepeti henüz kesinleştirmedi (genelde teslimden birkaç saat
-              sonra); kesinti tahmini. Kesinleşince gerçek rakam kendiliğinden yazılır.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // Kurumsal fişler açık hesaptır: o gün kasaya girmez → "eline geçen net"e
