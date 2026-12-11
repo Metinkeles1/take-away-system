@@ -123,6 +123,11 @@
   body {
     @apply bg-background text-foreground overflow-hidden;
   }
+  /* Tailwind v4 düğmelere el imlecini artık kendisi vermiyor — tıklanabilir olan belli olsun */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
   html {
     @apply font-sans overflow-hidden;
     font-size: 16px;

@@ -204,6 +204,31 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
         </div>
       )}
 
+      {/* Eline geçen net — açılışta hep görünür */}
+      {(rows.length > 0 || hasPlatforms) && (
+        <div className="flex flex-col gap-0.5 rounded-2xl border px-3.5 py-3">
+          <span className="text-xs font-medium text-muted-foreground">Eline geçen net</span>
+          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <span className="text-3xl font-bold tracking-tight tabular-nums">{formatCurrency(net)}</span>
+            {change != null && (
+              <span
+                className={cn(
+                  "text-xs font-medium tabular-nums",
+                  change > 0 ? "text-emerald-600 dark:text-emerald-400" : change < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground",
+                )}
+                title={`Geçen hafta aynı gün ciro: ${formatCurrency(comparison!.totalRevenue)}`}
+              >
+                {change > 0 ? "▲" : change < 0 ? "▼" : ""} %{Math.abs(change)} geçen haftaya göre
+              </span>
+            )}
+          </span>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {report.packageCount} paket · ort. sepet {formatCurrency(report.avgBasket)}
+            {avgDur != null && ` · ort. teslim ${Math.round(avgDur)} dk`}
+          </span>
+        </div>
+      )}
+
       <PlatformSummary report={report} orders={orders} selected={selected} onSelect={selectKey} />
 
       {!hasPlatforms && rows.length === 0 && !corp && (
@@ -254,25 +279,6 @@ export function Ledger({ report, orders, comparison, targetMin, courierPending, 
           {/* Günün özeti */}
           <div className="flex flex-col gap-2 rounded-2xl bg-muted/50 px-3.5 py-3">
             <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">Günün özeti</span>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <span className="text-sm">Toplam eline geçen net</span>
-              <span className="text-lg font-extrabold tabular-nums">{formatCurrency(net)}</span>
-            </div>
-            {change != null && (
-              <span
-                className={cn(
-                  "-mt-1.5 self-end text-xs font-medium tabular-nums",
-                  change > 0 ? "text-emerald-600 dark:text-emerald-400" : change < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground",
-                )}
-                title={`Geçen hafta aynı gün ciro: ${formatCurrency(comparison!.totalRevenue)}`}
-              >
-                {change > 0 ? "▲" : change < 0 ? "▼" : ""} %{Math.abs(change)} geçen haftaya göre
-              </span>
-            )}
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {report.packageCount} paket · ort. sepet {formatCurrency(report.avgBasket)}
-              {avgDur != null && ` · ort. teslim ${Math.round(avgDur)} dk`}
-            </span>
             <div className="flex flex-col gap-0.5 sm:grid sm:grid-cols-3 sm:gap-2">
               <Stat label="Ciro" hint="Müşterilerin ödediği" value={cuts.revenue} />
               <Stat label="Platform kesintisi" hint="Trendyol + Yemeksepeti komisyon ve ücretleri" value={-cuts.commission} />
