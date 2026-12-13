@@ -793,6 +793,7 @@ export default function KuryePage() {
   // Çoklu kurye modu açıkken üstlenme/checklist görünür; kapalıyken sistem sade
   // kalır: sekme yok, üstlenme yok — tüm paketler doğrudan teslimatta (eski akış).
   const multiCourier = multiCourierMode;
+  const visibleTasks = visibleCollectionTasks(collectionTasks, courier, multiCourierMode);
   const activeTab = multiCourier ? tab : "mine";
 
   // Aktif indeks her zaman geçerli aralıkta kalsın.
@@ -1499,15 +1500,19 @@ export default function KuryePage() {
       />
       <CourierCallOverlay push={push} />
 
-      {/* Sadece tahsilat görevleri — mor şerit, dokununca görev kartı açılır. */}
-      {activeTab === "mine" && (
-        <CollectionTaskStrip
-          tasks={visibleCollectionTasks(collectionTasks, courier, multiCourierMode)}
-          onOpen={(t) => setOpenTaskId(t.id)}
-        />
-      )}
+      {/* Sadece tahsilat görevleri — iki sekmede de tek ince satır; paket
+          sayılarına ve sırasına karışmaz. */}
+      <CollectionTaskStrip
+        tasks={visibleTasks}
+        courier={courier}
+        onOpen={(t) => setOpenTaskId(t.id)}
+      />
+      {/* Sabit konumlu: görev kartı haritadan açıldığında da görünsün. */}
       {collectionMsg && (
-        <div className="mx-auto mt-2 w-full max-w-md px-4">
+        <div
+          role="status"
+          className="pointer-events-none fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-1200 mx-auto w-full max-w-md px-4"
+        >
           <p className="rounded-xl bg-emerald-600 px-3 py-2 text-center text-sm font-bold text-white shadow-sm">
             {collectionMsg}
           </p>
@@ -1852,6 +1857,8 @@ export default function KuryePage() {
       <PoolMapSelect
         open={poolMapOpen}
         orders={allSorted}
+        collectionTasks={visibleTasks}
+        onOpenTask={setOpenTaskId}
         courier={courier}
         shopLocation={shopLocation}
         onClose={() => setPoolMapOpen(false)}
@@ -1871,6 +1878,8 @@ export default function KuryePage() {
       <PoolMapSelect
         open={planMapOpen}
         orders={sorted}
+        collectionTasks={visibleTasks}
+        onOpenTask={setOpenTaskId}
         courier={courier}
         shopLocation={shopLocation}
         onClose={() => setPlanMapOpen(false)}

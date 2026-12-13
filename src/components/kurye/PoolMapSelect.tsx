@@ -14,7 +14,8 @@
 import { useEffect, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import { X, Check, Loader2, Navigation, AlertTriangle, Flame } from "lucide-react";
-import type { Order } from "@/types";
+import type { CollectionTaskView, Order } from "@/types";
+import { dueOf } from "@/components/kurye/CollectionTasks";
 import type { ShopLocation } from "@/actions/settings";
 import type { PriorityLevel } from "@/lib/operations";
 import { cn, formatCurrency, formatDistance, haversineMeters } from "@/lib/utils";
@@ -134,6 +135,13 @@ function itemLabel(i: Order["items"][number]): string {
   return `${i.quantity}× ${i.product.name}${portion}`;
 }
 
+// Tahsilat yeri: noktanın ÜSTÜNDE duran mor çerçeveli tutar etiketi. Yuvarlak
+// paket iğnesine benzemez (seçilmez). Konum yaklaşıksa kenar kesik çizgi.
+function taskPin(t: CollectionTaskView, approx: boolean): string {
+  const amount = `₺${Math.round(dueOf(t)).toLocaleString("tr-TR")}`;
+  return `<div style="position:absolute;left:0;bottom:12px;transform:translateX(-50%);padding:3px 7px;border-radius:9px;background:#fff;border:2px ${approx ? "dashed" : "solid"} #7c3aed;color:#5b21b6;font:800 12px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3)">${amount}</div><div style="position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:9999px;background:#7c3aed;border:1px solid #fff"></div>`;
+}
+
 function shortAddr(o: Order): string {
   return [o.customer.address, o.customer.district].filter(Boolean).join(", ");
 }
@@ -152,6 +160,8 @@ export function PoolMapSelect({
   onClaim,
   mode = "claim",
   priorityOf,
+  collectionTasks,
+  onOpenTask,
 }: {
   open: boolean;
   orders: Order[];
@@ -163,6 +173,9 @@ export function PoolMapSelect({
   mode?: "claim" | "route";
   // Kurye ekranıyla aynı öncelik hesabı — pinlere halka, listeye etiket.
   priorityOf?: (o: Order) => PriorityLevel;
+  // Sadece tahsilat yerleri — bilgi amaçlı: seçime, üstlenmeye, rotaya girmez.
+  collectionTasks: CollectionTaskView[];
+  onOpenTask: (id: string) => void;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Haritada son dokunulan paket → listedeki satırı kısa süre parlar.
@@ -185,7 +198,12 @@ export function PoolMapSelect({
   const LRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const layerRef = useRef<any>(null);
+  // Tahsilat etiketleri ayrı katmanda: gizle/göster paket iğnelerini yeniden çizmez.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const taskLayerRef = useRef<any>(null);
   const roRef = useRef<ResizeObserver | null>(null);
+  const [showTasks, setShowTasks] = useState(true);
+  const [taskApprox, setTaskApprox] = useState<Record<string, ApproxHit>>({});
 
   // Seçilebilir küme: claim → havuzdaki boşlar; route → tüm gelen paketler (üstlenme yok).
   const selectable =
@@ -305,6 +323,37 @@ export function PoolMapSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pinlessKey]);
 
+  // Pinsiz tahsilat adresleri — paketlerden ayrı aranır ki onları bekletmesin.
+  // Hiç bulunamayan haritada görünmez; kurye onu üstteki listeden açar.
+  const tasksToLocate = collectionTasks.flatMap((t) =>
+    !t.customer.geo && t.customer.address
+      ? [{ id: t.id, customer: { ...t.customer, address: t.customer.address } }]
+      : [],
+  );
+  const tasksToLocateKey = tasksToLocate.map((t) => t.id).join(",");
+  useEffect(() => {
+    if (!open || tasksToLocate.length === 0) return;
+    let cancelled = false;
+    void locateOrders(tasksToLocate, {
+      near: shopLocation ? { lat: shopLocation.lat, lng: shopLocation.lng } : undefined,
+      isCancelled: () => cancelled,
+    }).then((found) => {
+      if (!cancelled) setTaskApprox(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tasksToLocateKey]);
+
+  const tasksOnMap = collectionTasks.flatMap((t) => {
+    const c = t.customer.geo ?? taskApprox[t.id];
+    return c ? [{ t, lat: c.lat, lng: c.lng }] : [];
+  });
+  const tasksKey = tasksOnMap.map((x) => `${x.t.id}:${dueOf(x.t)}:${x.lat}:${x.lng}`).join(",");
+  const openTaskRef = useRef(onOpenTask);
+  openTaskRef.current = onOpenTask;
+
   // Haritayı kur.
   useEffect(() => {
     if (!open) return;
@@ -330,6 +379,7 @@ export function PoolMapSelect({
       LRef.current = L;
       mapRef.current = map;
       layerRef.current = L.layerGroup().addTo(map);
+      taskLayerRef.current = L.layerGroup().addTo(map);
       setMapReady(true);
       const invalidate = () => {
         try {
@@ -360,6 +410,7 @@ export function PoolMapSelect({
         mapRef.current = null;
       }
       layerRef.current = null;
+      taskLayerRef.current = null;
       LRef.current = null;
       setMapReady(false);
       if (el && el._leaflet_id) delete el._leaflet_id;
@@ -463,6 +514,26 @@ export function PoolMapSelect({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mapReady, selected, approxKey, fitKey, priorityKey, courierKey]);
+
+  // Tahsilat etiketleri. Haritanın sığdırma alanına katılmazlar: uzaktaki bir
+  // borç yüzünden paketler küçülmesin.
+  useEffect(() => {
+    const L = LRef.current;
+    const layer = taskLayerRef.current;
+    if (!open || !mapReady || !L || !layer) return;
+    layer.clearLayers();
+    if (!showTasks) return;
+    for (const { t, lat, lng } of tasksOnMap) {
+      L.marker([lat, lng], {
+        icon: L.divIcon({ className: "", html: taskPin(t, !t.customer.geo), iconSize: [0, 0] }),
+        title: t.customer.name,
+        zIndexOffset: -1000, // paket iğneleri hep üstte kalır
+      })
+        .on("click", () => openTaskRef.current(t.id))
+        .addTo(layer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mapReady, showTasks, tasksKey]);
 
   if (!open) return null;
 
@@ -692,6 +763,20 @@ export function PoolMapSelect({
 
       <div className="relative h-[42vh] shrink-0">
         <div ref={containerRef} className="absolute inset-0 bg-slate-200" />
+        {tasksOnMap.length > 0 && (
+          <button
+            onClick={() => setShowTasks((v) => !v)}
+            aria-pressed={showTasks}
+            className={cn(
+              "absolute top-2.5 right-2.5 z-1000 min-h-11 rounded-xl px-3.5 text-sm font-bold shadow-md ring-1 transition active:scale-95",
+              showTasks
+                ? "bg-white text-violet-800 ring-violet-300"
+                : "bg-violet-700 text-white ring-violet-700",
+            )}
+          >
+            ₺ {showTasks ? "Gizle" : "Göster"} ({tasksOnMap.length})
+          </button>
+        )}
         {(takenOnMap.length > 0 || channelsOnMap.length > 0) && (
           <div className="pointer-events-none absolute bottom-2 left-2 z-1000 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm">
             {channelsOnMap.map((ch) => (

@@ -1,13 +1,14 @@
 "use client";
 
 // Kurye ekranı: sipariş OLMAYAN tahsilat görevleri. Panel "Kuryeyle tahsil et"
-// dediğinde üstte mor şerit belirir; dokununca görev kartı açılır. Kurye
+// dediğinde üstte ince mor satır ve haritada ₺ etiketi belirir; dokununca görev kartı açılır. Kurye
 // "Yola çıktım" → kapıda "Tahsil edildi" (yöntem + tutar) ya da tek dokunuşla
 // "Alınamadı". Her adım zamanıyla panelde kayıt olarak görünür.
 
 import { useState } from "react";
 import {
   Banknote,
+  ChevronDown,
   ChevronRight,
   CreditCard,
   HandCoins,
@@ -46,6 +47,9 @@ const BRANDS: { value: MealCardBrand; label: string }[] = [
 
 const parseAmount = (v: string) => Number(v.replace(/\s/g, "").replace(",", "."));
 
+// Güncel kalan borç (canlı hesap yoksa gönderildiği andaki tutar).
+export const dueOf = (t: CollectionTaskView): number => t.due ?? t.expectedAmount;
+
 function addressOf(t: CollectionTaskView): string {
   return [t.customer.address, t.customer.addressDetail, t.customer.district].filter(Boolean).join(", ");
 }
@@ -77,36 +81,69 @@ export function visibleCollectionTasks(
   return tasks.filter((t) => t.status === "pending" || t.courier === courier);
 }
 
+// Tek ince satır: kaç yerden ne kadar alınacak. Kapalı gelir — siparişlerin
+// önüne geçmez; dokununca liste açılır, müşteriye dokununca görev kartı gelir.
+// Kurye tahsilata çıktıysa satır o müşteriyi gösterir.
 export function CollectionTaskStrip({
   tasks,
+  courier,
   onOpen,
 }: {
   tasks: CollectionTaskView[];
+  courier: string | null;
   onOpen: (t: CollectionTaskView) => void;
 }) {
+  const [open, setOpen] = useState(false);
   if (tasks.length === 0) return null;
+  const going = tasks.find((t) => t.status === "on-the-way" && t.courier === courier);
+  const total = going ? dueOf(going) : tasks.reduce((s, t) => s + dueOf(t), 0);
   return (
-    <div className="mx-auto w-full max-w-md space-y-1.5 px-4 pt-3">
-      {tasks.map((t) => (
-        <button
-          key={t.id}
-          onClick={() => onOpen(t)}
-          className="flex w-full items-center gap-3 rounded-2xl bg-violet-600 px-3.5 py-2.5 text-left text-white shadow-sm shadow-violet-600/30 transition active:scale-[0.98]"
-        >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20">
-            <HandCoins className="h-5 w-5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[11px] font-bold uppercase tracking-wide text-violet-200">
-              {t.status === "on-the-way" ? `Tahsilatta · ${t.courier ?? ""}` : "Sadece tahsilat"}
-            </span>
-            <span className="block truncate text-sm font-bold">{t.customer.name}</span>
-          </span>
-          <span className="shrink-0 text-base font-black tabular-nums">{formatCurrency(t.due ?? t.expectedAmount)}</span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-violet-200" />
-        </button>
-      ))}
-    </div>
+    <section className="shrink-0 border-b border-violet-200 bg-violet-50">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="mx-auto flex min-h-11 w-full max-w-md items-center gap-2.5 px-4 text-left text-sm text-violet-900 transition active:bg-violet-100"
+      >
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-violet-600 text-xs font-extrabold text-white">
+          ₺
+        </span>
+        <span className="min-w-0 flex-1 truncate font-semibold">
+          {going ? `Tahsilattasın · ${going.customer.name}` : `Ödeme alınacak · ${tasks.length} yer`}
+        </span>
+        <span className="shrink-0 font-extrabold tabular-nums">{formatCurrency(total)}</span>
+        <ChevronDown
+          className={cn("h-4 w-4 shrink-0 text-violet-600 transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open && (
+        <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto border-t border-violet-200 bg-white">
+          {tasks.map((t) => (
+            <li key={t.id}>
+              <button
+                onClick={() => onOpen(t)}
+                className="mx-auto flex w-full max-w-md items-center gap-3 px-4 py-2.5 text-left transition active:bg-slate-50"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-slate-900">{t.customer.name}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {t.status === "on-the-way" && (
+                      <b className="text-violet-700">
+                        {t.courier === courier ? "Yoldasın" : `${t.courier ?? "Kurye"} yolda`} ·{" "}
+                      </b>
+                    )}
+                    {addressOf(t) || "Adres yok"}
+                  </span>
+                </span>
+                <span className="shrink-0 text-base font-extrabold text-violet-800 tabular-nums">
+                  {formatCurrency(dueOf(t))}
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -144,7 +181,7 @@ export function CollectionTaskSheet({
   }
   if (!task) return null;
 
-  const due = task.due ?? task.expectedAmount;
+  const due = dueOf(task);
   const me = courier?.trim() ?? "";
   const takenByOther = task.status === "on-the-way" && !!task.courier && task.courier !== me;
   const now = Date.now();
@@ -191,7 +228,8 @@ export function CollectionTaskSheet({
     );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60" onClick={onClose}>
+    // Haritanın (z-1000) da üstünde: ₺ etiketine dokununca kart orada açılır.
+    <div className="fixed inset-0 z-1100 flex items-end justify-center bg-slate-900/60" onClick={onClose}>
       <div
         className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)]"
         onClick={(e) => e.stopPropagation()}
