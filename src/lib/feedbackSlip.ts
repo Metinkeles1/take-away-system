@@ -1,40 +1,62 @@
-// Değerlendirme fişi — siparişten bağımsız, istenildiği kadar basılıp pakete
-// konan kart (/degerlendirme). İki çeşidi var, çünkü müşteri yorumu farklı
-// yerde bırakır: uygulamadan gelen sipariş → o uygulamada, telefon/salon → Google.
-// Şikayet alanı yorum isteğinin YERİNE değil yanında durur: herkes ikisini de görür.
+// Değerlendirme alanı: sipariş fişlerinin altındaki kısa not (/degerlendirme).
+// Fişin asıl işi sipariş; burası bilerek 2 kısa yazı + en fazla BİR karekod
+// (iki karekod müşteriyi şaşırtıyor, fişi uzatıyordu).
+// Müşteri yorumu farklı yerde bırakır: uygulamadan gelen sipariş → o uygulamada
+// (karekod yok), telefon siparişi → Google (karekodlu).
+// Şikayet satırı yorum isteğinin YERİNE değil yanında durur: herkes ikisini de görür.
 
-export type FeedbackSlipType = "app" | "google";
+export type FeedbackType = "app" | "google";
 
-export interface FeedbackSlipConfig {
-  shopName: string; // fişin üstündeki ad ("" = ilk Trendyol hesabının adı)
+export interface FeedbackConfig {
+  onApp: boolean; // Trendyol / Yemeksepeti otomatik fişlerinin altına ekle
+  onPanel: boolean; // telefondan alınan siparişin fişinin altına ekle
   googleUrl: string; // Google "yorum yaz" bağlantısı
-  whatsapp: string; // şikayet hattı ("" = karekod basılmaz)
-  appTitle: string;
-  appText: string;
-  googleTitle: string;
-  googleText: string;
+  whatsapp: string; // şikayet hattı ("" = satır basılmaz)
+  appNote: string;
+  googleNote: string;
   complaintOn: boolean;
-  complaintTitle: string;
-  complaintText: string;
+  complaintNote: string; // numaradan önceki yazı
 }
 
-export const DEFAULT_FEEDBACK_SLIP: FeedbackSlipConfig = {
-  shopName: "",
+export const DEFAULT_FEEDBACK: FeedbackConfig = {
+  onApp: true,
+  onPanel: true,
   googleUrl: "",
   whatsapp: "",
-  appTitle: "AFİYET OLSUN!",
-  appText:
-    "Görüşünüz bizim için değerli. Siparişi verdiğiniz uygulamada Siparişlerim bölümünden bize puan ve yorum bırakır mısınız?",
-  googleTitle: "AFİYET OLSUN!",
-  googleText: "Görüşünüz bizim için değerli. Kameranızı koda tutun, Google'da yorumunuzu paylaşın.",
+  appNote: "Bizi uygulamada puanlar mısınız?",
+  googleNote: "Afiyet olsun! Kodu okutup Google'da yorum yazar mısınız?",
   complaintOn: true,
-  complaintTitle: "BİR SORUN MU OLDU?",
-  complaintText: "Eksik, yanlış ya da beğenmediğiniz bir şey varsa bize yazın, hemen ilgilenelim.",
+  complaintNote: "Sorun mu oldu? WhatsApp:",
 };
 
-export const MAX_FEEDBACK_COPIES = 50;
+// Yazılar kısa kalsın ki fiş uzamasın.
+export const NOTE_MAX = 80;
+export const COMPLAINT_MAX = 40;
 
-// Yerel (0532…) ya da uluslararası yazılmış numara → wa.me biçimi; geçersizse "".
+export interface FeedbackContent {
+  review: { text: string; url: string } | null; // url "" = karekodsuz
+  complaint: { text: string; phone: string } | null;
+}
+
+// Fişte gerçekten ne basılacak. Google bağlantısı girilmemişse "kodu okutun"
+// yazısı karekodsuz çıkmasın diye yorum isteği hiç basılmaz.
+export function feedbackContent(type: FeedbackType, c: FeedbackConfig): FeedbackContent {
+  const text = (type === "app" ? c.appNote : c.googleNote).trim();
+  const url = type === "google" ? c.googleUrl.trim() : "";
+  const p = feedbackPhone(c.whatsapp);
+  return {
+    review: text && (type === "app" || url) ? { text, url } : null,
+    complaint:
+      c.complaintOn && p
+        ? {
+            text: c.complaintNote.trim(),
+            phone: `0${p.slice(2, 5)} ${p.slice(5, 8)} ${p.slice(8, 10)} ${p.slice(10)}`,
+          }
+        : null,
+  };
+}
+
+// Yerel (0532…) ya da uluslararası yazılmış numara → 90XXXXXXXXXX; geçersizse "".
 export function feedbackPhone(raw: string): string {
   const d = raw.replace(/\D/g, "").replace(/^00/, "").replace(/^0/, "");
   if (d.length === 10) return `90${d}`;

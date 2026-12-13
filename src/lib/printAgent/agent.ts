@@ -40,6 +40,7 @@ import {
   buildYemeksepetiReceipt,
   type ReceiptLine,
 } from "./receipt";
+import { feedbackFooter } from "./feedback";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
 import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
@@ -215,7 +216,7 @@ export async function queuePanelReceipt(
     orderNumber: String(order.orderNumber),
     accountName: "Panel",
     printQueuedAt: now,
-    receipt: buildPanelReceipt(order, openAccounts, debtMode),
+    receipt: buildPanelReceipt(order, openAccounts, debtMode, await feedbackFooter("google")),
   });
   await notifyPrintAgents();
   return { ok: true };
@@ -233,6 +234,7 @@ export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<numb
   const docs = await YemeksepetiOrderModel.find({ orderId: { $in: orderIds }, acceptStatus: "sent" }).lean<
     (YsOrderDoc & { acceptMinutes?: number | null })[]
   >();
+  const footer = docs.length ? await feedbackFooter("app") : [];
   let inserted = 0;
   for (const d of docs) {
     if (isYsCancelled(d) || d.dispatchedAt) continue;
@@ -248,7 +250,7 @@ export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<numb
             accountName: "Yemeksepeti",
             packageCreatedAt: o.createdAt,
             printQueuedAt: new Date(),
-            receipt: buildYemeksepetiReceipt(o),
+            receipt: buildYemeksepetiReceipt(o, footer),
           },
         },
         { upsert: true },
@@ -385,6 +387,10 @@ export async function runIntake(
     .filter((p) => p.packageCreationDate >= since)
     .sort((a, b) => a.packageCreationDate - b.packageCreationDate);
 
+  // Fişin altındaki değerlendirme alanı: turda bir kez, ilk fişte okunur.
+  let footerLines: Promise<ReceiptLine[]> | undefined;
+  const footer = () => (footerLines ??= feedbackFooter("app"));
+
   let accepted = 0;
   for (const p of fresh) {
     const accountName = nameOf.get(String(p.supplierId)) ?? "Trendyol";
@@ -407,7 +413,7 @@ export async function runIntake(
           await queuePrint(
             p,
             accountName,
-            buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: cfg.prepMinutes, groupName }),
+            buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: cfg.prepMinutes, groupName, footer: await footer() }),
           );
         }
         await queueTrendyolStations(stations, p, accountName, groupName);
@@ -417,7 +423,7 @@ export async function runIntake(
         await TrendyolAutoJobModel.updateOne({ packageId: p.id }, { $set: { acceptOk: false, acceptError: error } });
         // Son deneme de başarısızsa fiş "elle kabul edin" uyarısıyla basılır.
         if (print && (job.acceptAttempts ?? 0) >= MAX_ACCEPT_ATTEMPTS) {
-          await queuePrint(p, accountName, buildTrendyolReceipt(p, { accountName, accepted: false, acceptError: error, groupName }));
+          await queuePrint(p, accountName, buildTrendyolReceipt(p, { accountName, accepted: false, acceptError: error, groupName, footer: await footer() }));
         }
       }
       continue;
@@ -431,7 +437,7 @@ export async function runIntake(
       await queuePrint(
         p,
         accountName,
-        buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: p.preparationTime || undefined, groupName }),
+        buildTrendyolReceipt(p, { accountName, accepted: true, prepMinutes: p.preparationTime || undefined, groupName, footer: await footer() }),
       );
     }
     if (p.packageStatus !== "Created") await queueTrendyolStations(stations, p, accountName, groupName);

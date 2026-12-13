@@ -6,6 +6,9 @@
 //   { k: "r3", c: [ürün, adet, tutar], s, b, u: alt çizgi, x: eski program için düz metin }
 //   { k: "hr", solid: düz çizgi, w: kalınlık }      (varsayılan: ince kesik çizgi)
 //   { k: "sp", h? }                                  (boşluk; h = yükseklik)
+//   { k: "stars" }                                   (ortada 5 dolu yıldız)
+//   { k: "qr", m: karekod satırları ("1"/"0"), w: kenar, x: kalın yazı, n: alt satır }
+//                                                    (karekod solda, yazılar sağında)
 // Boyut (s): 1 normal · 2 orta · 3 büyük · 4 çok büyük. Ayrıca pt (tam punto) ve
 // f: "m" (Consolas, panel fişiyle aynı yazı) verilebilir; eski program bunları
 // bilmez, s'ye düşer.
@@ -23,7 +26,9 @@ export type ReceiptLine =
   | ({ k: "r"; l: string; r: string; s?: Size; b?: boolean } & Font)
   | ({ k: "r3"; c: [string, string, string]; x: string; s?: Size; b?: boolean; u?: boolean } & Font)
   | { k: "hr"; solid?: boolean; w?: number }
-  | { k: "sp"; h?: number };
+  | { k: "sp"; h?: number }
+  | { k: "stars" }
+  | { k: "qr"; m: string[]; w: number; x: string; n?: string };
 
 const TZ = "Europe/Istanbul";
 
@@ -39,16 +44,6 @@ const clock = (d: Date) =>
     timeZone: TZ,
     day: "2-digit",
     month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-const fullClock = (d: Date) =>
-  d.toLocaleString("tr-TR", {
-    timeZone: TZ,
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -136,7 +131,8 @@ interface PlatformReceipt {
   total: number;
 }
 
-function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
+// footer: müşteriye değerlendirme alanı (bkz. feedback.ts), fişin en altında.
+function buildPlatformReceipt(d: PlatformReceipt, footer: ReceiptLine[] = []): ReceiptLine[] {
   const out: ReceiptLine[] = [];
   out.push(T(d.title.toLocaleUpperCase("tr"), MD, { b: true, a: "c" }));
   out.push({ k: "hr", solid: true });
@@ -184,8 +180,7 @@ function buildPlatformReceipt(d: PlatformReceipt): ReceiptLine[] {
   if (d.deliveryFee) out.push(R("Teslimat", price(d.deliveryFee), SM));
   if (hasBreakdown) out.push({ k: "hr", solid: true, w: 2 });
   out.push(R("TOPLAM", money(d.total), LG, true));
-  out.push({ k: "sp", h: 6 });
-  out.push(T(`Basıldı ${fullClock(new Date())}`, SM, { a: "c" }));
+  out.push(...footer);
   out.push({ k: "sp", h: 12 });
   return out;
 }
@@ -206,6 +201,7 @@ export function buildTrendyolReceipt(
     prepMinutes?: number;
     acceptError?: string;
     groupName?: (id: number) => string | undefined;
+    footer?: ReceiptLine[];
   },
 ): ReceiptLine[] {
   const o = mapTrendyolPackageToOrder(p);
@@ -242,12 +238,12 @@ export function buildTrendyolReceipt(
       };
     }),
     total: o.total,
-  });
+  }, opts.footer);
 }
 
 // ─── Yemeksepeti kasa fişi ─────────────────────────────────────────────────
 // Sistem siparişi otomatik kabul edince basılır. Düzen Trendyol fişiyle aynı.
-export function buildYemeksepetiReceipt(o: Order): ReceiptLine[] {
+export function buildYemeksepetiReceipt(o: Order, footer: ReceiptLine[] = []): ReceiptLine[] {
   return buildPlatformReceipt({
     title: "YEMEKSEPETİ",
     number: String(o.orderCode ?? o.orderNumber),
@@ -275,7 +271,7 @@ export function buildYemeksepetiReceipt(o: Order): ReceiptLine[] {
       : undefined,
     deliveryFee: o.deliveryFee,
     total: o.total,
-  });
+  }, footer);
 }
 
 // ─── İstasyon fişi (Ocakbaşı / Fırın…) ──────────────────────────────────────
@@ -407,6 +403,7 @@ export function buildPanelReceipt(
   o: Order,
   openAccounts?: CustomerOpenAccounts | null,
   debtMode: DebtPrintMode = "detail",
+  footer: ReceiptLine[] = [],
 ): ReceiptLine[] {
   const out: ReceiptLine[] = [];
   out.push({ k: "t", x: "KONAK KEBAP", s: 3, b: true, a: "c" });
@@ -474,8 +471,12 @@ export function buildPanelReceipt(
     if (o.payment.ibanNumber) out.push({ k: "t", x: o.payment.ibanNumber, s: 1, b: true });
   }
   if (o.paymentStatus === "open") out.push({ k: "t", x: "AÇIK HESAP (ödenmedi)", s: 2, b: true, a: "c" });
-  out.push({ k: "hr" });
-  out.push({ k: "t", x: "Afiyet olsun!", s: 1, b: true, a: "c" });
+  // Karekodlu yorum isteği "Afiyet olsun"u zaten taşır; yoksa eski kapanış yazısı.
+  if (!footer.some((l) => l.k === "qr")) {
+    out.push({ k: "hr" });
+    out.push({ k: "t", x: "Afiyet olsun!", s: 1, b: true, a: "c" });
+  }
+  out.push(...footer);
   out.push({ k: "sp" });
   return out;
 }

@@ -136,6 +136,8 @@ function Play-Alert {
 #   k=r3  urun / adet / tutar tablosu (c=[3 metin], s, b, u=alt cizgi)
 #   k=hr  ayirici cizgi (varsayilan ince kesik; solid=duz, w=kalinlik)
 #   k=sp  bosluk (h=yukseklik, yoksa 22)
+#   k=stars  ortada 5 dolu yildiz
+#   k=qr  solda karekod (m=satirlar "1"/"0", w=kenar), saginda x=kalin yazi, n=alt satir
 # Her satirda istege bagli: pt=tam punto (s yerine), f=m -> Consolas.
 # Olculer yuzde-inc (1/100 inc). Windows yazici surucusuyle cizilir -> Turkce sorunsuz.
 
@@ -162,6 +164,62 @@ function New-Align([string]$a) {
   if ($a -eq 'c') { $fmt.Alignment = [System.Drawing.StringAlignment]::Center }
   elseif ($a -eq 'r') { $fmt.Alignment = [System.Drawing.StringAlignment]::Far }
   return $fmt
+}
+
+# Karekod + yaninda yazi. $draw=$false iken yalniz yuksekligi dondurur.
+function Write-QrBlock($g, $line, [single]$x, [single]$y, [single]$width, [bool]$draw) {
+  $rows = @($line.m)
+  # Her kare tam sayida yazici noktasi olsun: yarim nokta kareleri esitsiz
+  # basar, telefon kodu zor okur.
+  $dots = [double]$g.DpiX / 100
+  $mod = [Math]::Max(1, [Math]::Round([double]$line.w / $rows.Count * $dots))
+  $size = [single]($mod * $rows.Count / $dots)
+  $tx = [single]($x + $size + 12)
+  $tw = [single]([Math]::Max(60, $width - $size - 12))
+
+  $parts = @()
+  if ($line.x) { $parts += @{ x = [string]$line.x; font = (New-Object System.Drawing.Font('Arial', [single]9.5, [System.Drawing.FontStyle]::Bold)) } }
+  if ($line.n) { $parts += @{ x = [string]$line.n; font = (New-Object System.Drawing.Font('Arial', [single]9)) } }
+  $textH = [single]0
+  foreach ($p in $parts) {
+    $p.h = [single]($g.MeasureString($p.x, $p.font, [int]$tw).Height + 2)
+    $textH += $p.h
+  }
+  $inner = [single]([Math]::Max($size, $textH))
+
+  if ($draw) {
+    $brush = [System.Drawing.Brushes]::Black
+    # -0.25: sinirlar nokta ortasina denk gelmesin (yuvarlama hatasi kare kaydirir).
+    $ox = [Math]::Round($x * $dots) - 0.25
+    $oy = [Math]::Round(($y + 2 + ($inner - $size) / 2) * $dots) - 0.25
+    for ($r = 0; $r -lt $rows.Count; $r++) {
+      foreach ($run in [regex]::Matches([string]$rows[$r], '1+')) {
+        $g.FillRectangle($brush, [single](($ox + $run.Index * $mod) / $dots), [single](($oy + $r * $mod) / $dots), [single]($run.Length * $mod / $dots), [single]($mod / $dots))
+      }
+    }
+    $ty = [single]($y + 2 + ($inner - $textH) / 2)
+    foreach ($p in $parts) {
+      $g.DrawString($p.x, $p.font, $brush, (New-Object System.Drawing.RectangleF($tx, $ty, $tw, $p.h)))
+      $ty += $p.h
+    }
+  }
+  foreach ($p in $parts) { $p.font.Dispose() }
+  return [single]($inner + 4)
+}
+
+function Write-Stars($g, [single]$x, [single]$y, [single]$width) {
+  for ($s = 0; $s -lt 5; $s++) {
+    $cx = $x + $width / 2 + ($s - 2) * 27
+    $cy = $y + 13
+    $pts = New-Object 'System.Drawing.PointF[]' 10
+    for ($i = 0; $i -lt 10; $i++) {
+      $rad = 11
+      if ($i % 2) { $rad = 4.6 }
+      $a = [Math]::PI * ($i / 5 - 0.5)
+      $pts[$i] = New-Object System.Drawing.PointF([single]($cx + $rad * [Math]::Cos($a)), [single]($cy + $rad * [Math]::Sin($a)))
+    }
+    $g.FillPolygon([System.Drawing.Brushes]::Black, $pts)
+  }
 }
 
 function Print-Receipt([string]$printer, $lines) {
@@ -195,6 +253,8 @@ function Print-Receipt([string]$printer, $lines) {
       switch ($line.k) {
         'hr' { $h = 14 }
         'sp' { $h = 22; if ($line.h) { $h = [single]$line.h } }
+        'stars' { $h = 28 }
+        'qr' { $h = Write-QrBlock $g $line $x $y $width $false }
         default {
           $font = Get-Font $line
           if ($line.k -eq 'r') {
@@ -230,6 +290,8 @@ function Print-Receipt([string]$printer, $lines) {
           $pen.Dispose()
         }
         'sp' { }
+        'stars' { Write-Stars $g $x $y $width }
+        'qr' { [void](Write-QrBlock $g $line $x $y $width $true) }
         'r' {
           $rw = $g.MeasureString([string]$line.r, $font).Width
           $lw = [single]([Math]::Max(40, $width - $rw - 6))

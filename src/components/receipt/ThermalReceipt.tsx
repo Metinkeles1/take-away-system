@@ -4,6 +4,9 @@ import React, { useId, useMemo, useSyncExternalStore } from "react";
 import { type CustomerOpenAccounts, type DebtPrintMode, type OrderDraft, type PortionOption } from "@/types";
 import { formatCurrency, formatPhone } from "@/lib/utils";
 import { calcDiscountAmount, discountLabel } from "@/lib/orders/discount";
+import { feedbackContent } from "@/lib/feedbackSlip";
+import { useReceiptFeedback } from "@/hooks/useReceiptFeedback";
+import { FeedbackBlock } from "@/components/feedback/FeedbackBlock";
 
 interface ThermalReceiptProps {
   draft: OrderDraft;
@@ -133,6 +136,9 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
     const showDebtDetail = debtMode === "detail";
     const grandTotal = total + (openAccounts?.total ?? 0);
     const discountAmount = calcDiscountAmount(subtotal, draft.discount);
+    // Altta müşteriye değerlendirme alanı (/degerlendirme'den açılıp kapanır).
+    const feedback = useReceiptFeedback();
+    const content = feedback?.onPanel ? feedbackContent("google", feedback) : null;
     const uniqueId = useId();
     const receiptId = `thermal-receipt-${uniqueId.replace(/:/g, "")}`;
 
@@ -614,21 +620,23 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
               </div>
             )}
 
-            <Divider />
+            {!content?.review && (
+              <>
+                <Divider />
 
-            <div
-              style={{
-                textAlign: "center",
-                fontSize: FONT_SIZE_NORMAL,
-                marginTop: "2px",
-              }}
-            >
-              <div style={{ fontWeight: 700, marginBottom: "2px" }}>Afiyet olsun!</div>
-              <div>Bizi tercih ettiğiniz için teşekkürler</div>
-              <div style={{ marginTop: "4px", fontSize: FONT_SIZE_XSMALL }}>
-                {dateStr} - {timeStr}
-              </div>
-            </div>
+                <div
+                  style={{
+                    textAlign: "center",
+                    fontSize: FONT_SIZE_NORMAL,
+                    marginTop: "2px",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: "2px" }}>Afiyet olsun!</div>
+                  <div>Bizi tercih ettiğiniz için teşekkürler</div>
+                </div>
+              </>
+            )}
+            {content && <FeedbackBlock type="google" config={feedback!} />}
           </div>
         </div>
       </>
