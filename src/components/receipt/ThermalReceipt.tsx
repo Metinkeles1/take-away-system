@@ -4,7 +4,7 @@ import React, { useId, useMemo, useSyncExternalStore } from "react";
 import { type CustomerOpenAccounts, type DebtPrintMode, type OrderDraft, type PortionOption } from "@/types";
 import { formatCurrency, formatPhone } from "@/lib/utils";
 import { calcDiscountAmount, discountLabel } from "@/lib/orders/discount";
-import { feedbackContent } from "@/lib/feedbackSlip";
+import { DEFAULT_FEEDBACK, feedbackContent } from "@/lib/feedbackSlip";
 import { useReceiptFeedback } from "@/hooks/useReceiptFeedback";
 import { FeedbackBlock } from "@/components/feedback/FeedbackBlock";
 
@@ -46,6 +46,11 @@ const mealCardLabels: Record<string, string> = {
   tokenflex: "Tokenflex",
   metropol: "Metropol",
 };
+
+const paymentText = (method?: string, brand?: string) =>
+  `${paymentLabels[method ?? ""] ?? "—"}${
+    method === "meal_card" && brand ? ` · ${mealCardLabels[brand] ?? brand}` : ""
+  }`;
 
 const PAPER_WIDTH = "72mm";
 const CONTENT_WIDTH = "64mm"; // yazıcı marjinleri hesaba katılmış güvenli alan
@@ -136,7 +141,7 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
     const showDebtDetail = debtMode === "detail";
     const grandTotal = total + (openAccounts?.total ?? 0);
     const discountAmount = calcDiscountAmount(subtotal, draft.discount);
-    // Altta müşteriye değerlendirme alanı (/degerlendirme'den açılıp kapanır).
+    // Başlıktaki işletme adı + altta müşteriye değerlendirme alanı (/degerlendirme'den açılıp kapanır).
     const feedback = useReceiptFeedback();
     const content = feedback?.onPanel ? feedbackContent("google", feedback) : null;
     const uniqueId = useId();
@@ -249,10 +254,7 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                   letterSpacing: "1px",
                 }}
               >
-                KONAK KEBAP
-              </div>
-              <div style={{ fontSize: FONT_SIZE_NORMAL, marginTop: "2px" }}>
-                Paket Servis
+                {(feedback?.shopName ?? DEFAULT_FEEDBACK.shopName).toLocaleUpperCase("tr")}
               </div>
             </div>
 
@@ -267,25 +269,62 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                 marginBottom: "2px",
               }}
             >
-              <span style={{ fontWeight: 700 }}>Sipariş No: #{orderNumber ?? "—"}</span>
+              <span style={{ fontWeight: 700 }}>Sipariş #{orderNumber ?? "—"}</span>
               <span style={{ whiteSpace: "nowrap" }}>
                 {dateStr} {timeStr}
               </span>
             </div>
 
-            <Divider dashed />
-
-            <SectionTitle>Müşteri Bilgileri</SectionTitle>
-            <div style={{ fontSize: FONT_SIZE_NORMAL, lineHeight: 1.45 }}>
-              {draft.customer.phone && (
-                <div style={{ fontWeight: 700 }}>{formatPhone(draft.customer.phone)}</div>
-              )}
-              {draft.customer.district && <div>{draft.customer.district}</div>}
-              {draft.customer.address && (
-                <div style={{ wordBreak: "break-word" }}>{draft.customer.address}</div>
-              )}
-              {draft.customer.addressDetail && <div>{draft.customer.addressDetail}</div>}
+            {/* Ödeme en üstte, kutuda — kasa programının fişleriyle aynı sıra
+                (lib/printAgent/receipt): ödeme → not → adres → ürünler → toplam. */}
+            <div
+              style={{
+                border: "2px solid #000",
+                padding: "4px",
+                marginTop: "4px",
+                textAlign: "center",
+                fontSize: FONT_SIZE_NORMAL,
+                fontWeight: 700,
+              }}
+            >
+              {draft.payment.split?.length
+                ? draft.payment.split.map((p, i) => (
+                    <div key={i}>
+                      {paymentText(p.method, p.mealCardBrand)}: {formatCurrency(p.amount)}
+                    </div>
+                  ))
+                : paymentText(draft.payment.method, draft.payment.mealCardBrand)}
             </div>
+
+            {/* IBAN Bilgileri */}
+            {draft.payment.method === "iban" && (
+              <div
+                style={{
+                  fontSize: FONT_SIZE_NORMAL,
+                  marginTop: "4px",
+                  textAlign: "center",
+                  lineHeight: 1.5,
+                }}
+              >
+                {draft.payment.ibanName && (
+                  <div style={{ fontWeight: 400 }}>
+                    Ad Soyad:{" "}
+                    <span style={{ fontWeight: 700 }}>{draft.payment.ibanName}</span>
+                  </div>
+                )}
+                {draft.payment.ibanNumber && (
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      letterSpacing: "0.2px",
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {draft.payment.ibanNumber}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* KURYE NOTU — siparişin notu kurye için en kritik bilgi olabilir
                 (zil çalma, kat, kapıda üstü, vb.). Basit sınır içinde kalın metin. */}
@@ -316,7 +355,24 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
 
             <Divider dashed />
 
-            <SectionTitle>Sipariş Kalemleri</SectionTitle>
+            <SectionTitle>Teslimat Adresi</SectionTitle>
+            <div style={{ fontSize: FONT_SIZE_NORMAL, lineHeight: 1.35 }}>
+              {draft.customer.address && (
+                <div style={{ fontSize: "15px", fontWeight: 700, wordBreak: "break-word" }}>
+                  {draft.customer.address}
+                </div>
+              )}
+              {(draft.customer.addressDetail || draft.customer.district) && (
+                <div>{[draft.customer.addressDetail, draft.customer.district].filter(Boolean).join(" · ")}</div>
+              )}
+              {draft.customer.phone && (
+                <div style={{ fontSize: "15px", fontWeight: 700 }}>{formatPhone(draft.customer.phone)}</div>
+              )}
+            </div>
+
+            <Divider dashed />
+
+            <SectionTitle>Sipariş</SectionTitle>
 
             <div
               style={{
@@ -425,7 +481,8 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
 
             <Divider />
 
-            <Row left="Ara Toplam" right={formatCurrency(subtotal)} />
+            {/* Toplamla aynıysa yazılmaz (tekrar). */}
+            {subtotal !== total && <Row left="Ara Toplam" right={formatCurrency(subtotal)} />}
             {discountAmount > 0 && (
               <Row
                 left={discountLabel(draft.discount)}
@@ -434,7 +491,11 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
             )}
 
             <div
-              style={{ borderTop: "2px solid #000", marginTop: "4px", paddingTop: "4px" }}
+              style={
+                subtotal !== total
+                  ? { borderTop: "2px solid #000", marginTop: "4px", paddingTop: "4px" }
+                  : undefined
+              }
             >
               <Row left="TOPLAM" right={formatCurrency(total)} bold large />
             </div>
@@ -563,61 +624,6 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                   </span>
                 </div>
               </>
-            )}
-
-            <Divider dashed />
-
-            <SectionTitle>Ödeme Yöntemi</SectionTitle>
-            <div
-              style={{
-                fontSize: FONT_SIZE_NORMAL,
-                fontWeight: 700,
-                marginBottom: "2px",
-              }}
-            >
-              {paymentLabels[draft.payment.method ?? ""] ?? "—"}
-            </div>
-
-            {/* Yemek Kartı Markası */}
-            {draft.payment.method === "meal_card" && draft.payment.mealCardBrand && (
-              <div
-                style={{
-                  fontSize: FONT_SIZE_NORMAL,
-                  marginBottom: "4px",
-                }}
-              >
-                {mealCardLabels[draft.payment.mealCardBrand] ??
-                  draft.payment.mealCardBrand}
-              </div>
-            )}
-
-            {/* IBAN Bilgileri */}
-            {draft.payment.method === "iban" && (
-              <div
-                style={{
-                  fontSize: FONT_SIZE_NORMAL,
-                  marginBottom: "4px",
-                  lineHeight: 1.5,
-                }}
-              >
-                {draft.payment.ibanName && (
-                  <div style={{ fontWeight: 400 }}>
-                    Ad Soyad:{" "}
-                    <span style={{ fontWeight: 700 }}>{draft.payment.ibanName}</span>
-                  </div>
-                )}
-                {draft.payment.ibanNumber && (
-                  <div
-                    style={{
-                      fontWeight: 700,
-                      letterSpacing: "0.2px",
-                      wordBreak: "break-all",
-                    }}
-                  >
-                    {draft.payment.ibanNumber}
-                  </div>
-                )}
-              </div>
             )}
 
             {!content?.review && (

@@ -40,7 +40,7 @@ import {
   buildYemeksepetiReceipt,
   type ReceiptLine,
 } from "./receipt";
-import { feedbackFooter } from "./feedback";
+import { appReceiptFooter, panelReceiptSettings } from "./feedback";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
 import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
@@ -216,7 +216,7 @@ export async function queuePanelReceipt(
     orderNumber: String(order.orderNumber),
     accountName: "Panel",
     printQueuedAt: now,
-    receipt: buildPanelReceipt(order, openAccounts, debtMode, await feedbackFooter("google")),
+    receipt: buildPanelReceipt(order, await panelReceiptSettings(), openAccounts, debtMode),
   });
   await notifyPrintAgents();
   return { ok: true };
@@ -234,7 +234,7 @@ export async function queueYemeksepetiReceipts(orderIds: string[]): Promise<numb
   const docs = await YemeksepetiOrderModel.find({ orderId: { $in: orderIds }, acceptStatus: "sent" }).lean<
     (YsOrderDoc & { acceptMinutes?: number | null })[]
   >();
-  const footer = docs.length ? await feedbackFooter("app") : [];
+  const footer = docs.length ? await appReceiptFooter() : [];
   let inserted = 0;
   for (const d of docs) {
     if (isYsCancelled(d) || d.dispatchedAt) continue;
@@ -389,7 +389,7 @@ export async function runIntake(
 
   // Fişin altındaki değerlendirme alanı: turda bir kez, ilk fişte okunur.
   let footerLines: Promise<ReceiptLine[]> | undefined;
-  const footer = () => (footerLines ??= feedbackFooter("app"));
+  const footer = () => (footerLines ??= appReceiptFooter());
 
   let accepted = 0;
   for (const p of fresh) {

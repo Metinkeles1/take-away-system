@@ -18,6 +18,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slic
 export async function saveReceiptFeedback(input: FeedbackConfig): Promise<Result> {
   try {
     const value: FeedbackConfig = {
+      shopName: text(input.shopName, 40),
       onApp: input.onApp === true,
       onPanel: input.onPanel === true,
       googleUrl: text(input.googleUrl, 300),
@@ -27,6 +28,7 @@ export async function saveReceiptFeedback(input: FeedbackConfig): Promise<Result
       complaintOn: input.complaintOn === true,
       complaintNote: text(input.complaintNote, COMPLAINT_MAX),
     };
+    if (!value.shopName) return { ok: false, error: "İşletme adı boş olamaz" };
     if (value.googleUrl && !(URL.canParse(value.googleUrl) && value.googleUrl.startsWith("https://"))) {
       return { ok: false, error: "Google bağlantısı https:// ile başlamalı" };
     }

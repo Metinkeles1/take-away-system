@@ -8,6 +8,9 @@
 export type FeedbackType = "app" | "google";
 
 export interface FeedbackConfig {
+  // Telefon siparişi fişinin başlığı. Trendyol fişi bunu kullanmaz: siparişin
+  // geldiği hesabın adını basar.
+  shopName: string;
   onApp: boolean; // Trendyol / Yemeksepeti otomatik fişlerinin altına ekle
   onPanel: boolean; // telefondan alınan siparişin fişinin altına ekle
   googleUrl: string; // Google "yorum yaz" bağlantısı
@@ -19,6 +22,7 @@ export interface FeedbackConfig {
 }
 
 export const DEFAULT_FEEDBACK: FeedbackConfig = {
+  shopName: "Konak Kebap",
   onApp: true,
   onPanel: true,
   googleUrl: "",

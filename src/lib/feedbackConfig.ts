@@ -9,5 +9,6 @@ export const FEEDBACK_KEY = "feedbackSlip";
 export async function readFeedbackConfig(): Promise<FeedbackConfig> {
   await connectDB();
   const doc = await SettingModel.findOne({ key: FEEDBACK_KEY }).lean<{ value?: Partial<FeedbackConfig> }>();
-  return { ...DEFAULT_FEEDBACK, ...doc?.value };
+  const value = { ...DEFAULT_FEEDBACK, ...doc?.value };
+  return { ...value, shopName: value.shopName.trim() || DEFAULT_FEEDBACK.shopName }; // fiş başlıksız çıkmasın
 }

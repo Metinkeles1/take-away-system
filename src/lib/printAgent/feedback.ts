@@ -1,7 +1,7 @@
 import "server-only";
 
 import { readFeedbackConfig } from "@/lib/feedbackConfig";
-import { feedbackContent, type FeedbackConfig, type FeedbackType } from "@/lib/feedbackSlip";
+import { DEFAULT_FEEDBACK, feedbackContent, type FeedbackConfig, type FeedbackType } from "@/lib/feedbackSlip";
 import { qrRows, qrSizeMm } from "@/lib/qr";
 import type { ReceiptLine } from "./receipt";
 
@@ -26,13 +26,27 @@ export function buildFeedbackLines(type: FeedbackType, cfg: FeedbackConfig): Rec
   return out;
 }
 
-// Ayar okunamazsa boş döner: yorum alanı yüzünden sipariş fişi asla gecikmesin.
-export async function feedbackFooter(type: FeedbackType): Promise<ReceiptLine[]> {
+// Ayar okunamazsa varsayılanla devam: bu yüzden sipariş fişi asla gecikmesin.
+async function readSafe(): Promise<FeedbackConfig | null> {
   try {
-    const cfg = await readFeedbackConfig();
-    return (type === "app" ? cfg.onApp : cfg.onPanel) ? buildFeedbackLines(type, cfg) : [];
+    return await readFeedbackConfig();
   } catch (err) {
-    console.warn("[feedbackFooter]", err);
-    return [];
+    console.warn("[fiş ayarları]", err);
+    return null;
   }
+}
+
+// Trendyol / Yemeksepeti fişlerinin altı.
+export async function appReceiptFooter(): Promise<ReceiptLine[]> {
+  const cfg = await readSafe();
+  return cfg?.onApp ? buildFeedbackLines("app", cfg) : [];
+}
+
+// Telefon siparişi fişi: başlıktaki işletme adı + altı.
+export async function panelReceiptSettings(): Promise<{ shopName: string; footer: ReceiptLine[] }> {
+  const cfg = await readSafe();
+  return {
+    shopName: cfg?.shopName ?? DEFAULT_FEEDBACK.shopName,
+    footer: cfg?.onPanel ? buildFeedbackLines("google", cfg) : [],
+  };
 }

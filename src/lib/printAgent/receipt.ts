@@ -66,8 +66,9 @@ function paymentTitle(method: string, prepaid: boolean | undefined, brand: strin
   return "KAPIDA NAKİT";
 }
 
-// ─── Platform kasa fişi (Trendyol / Yemeksepeti) ───────────────────────────
-// Panel fişimizin (ThermalReceipt) tarzı: Consolas, küçük punto, çerçeveli
+// ─── Kasa fişi (Trendyol / Yemeksepeti / panel siparişi) ───────────────────
+// Hepsi aynı düzen: kurye aradığını hep aynı yerde bulsun. Tarayıcıdaki
+// ThermalReceipt de bu sırayı izler. Consolas, küçük punto, çerçeveli
 // kutular. Okuma sırası işe göre: ödeme → not → adres → ürünler → toplam.
 // Punto değerleri panel fişindeki px'lerin karşılığı (13px · 11px · 15px · 17px).
 const N = 9.75; // normal
@@ -115,12 +116,13 @@ interface PlatformItem {
   note?: string;
 }
 
-interface PlatformReceipt {
+interface OrderReceipt {
   title: string; // "TRENDYOL · KONAK KEBAP" · "YEMEKSEPETİ"
   warning?: { title: string; lines: string[] }; // otomatik kabul edilemedi vb.
   number: string;
   createdAt: Date;
   payment: string;
+  paymentNotes?: string[]; // kutunun altında: IBAN, açık hesap
   pickup?: boolean;
   notes?: string;
   customer: { name?: string; phone?: string; address?: string; detail?: string; district?: string; pin?: string };
@@ -129,10 +131,11 @@ interface PlatformReceipt {
   discount?: { label: string; amount: number };
   deliveryFee?: number;
   total: number;
+  afterTotal?: ReceiptLine[]; // eski açık hesap dökümü
 }
 
 // footer: müşteriye değerlendirme alanı (bkz. feedback.ts), fişin en altında.
-function buildPlatformReceipt(d: PlatformReceipt, footer: ReceiptLine[] = []): ReceiptLine[] {
+function buildOrderReceipt(d: OrderReceipt, footer: ReceiptLine[] = []): ReceiptLine[] {
   const out: ReceiptLine[] = [];
   out.push(T(d.title.toLocaleUpperCase("tr"), MD, { b: true, a: "c" }));
   out.push({ k: "hr", solid: true });
@@ -144,6 +147,7 @@ function buildPlatformReceipt(d: PlatformReceipt, footer: ReceiptLine[] = []): R
 
   out.push(R(`Sipariş #${d.number}`, clock(d.createdAt), N, true));
   out.push(T(d.payment, N, { b: true, a: "c", box: true }));
+  for (const l of d.paymentNotes ?? []) out.push(T(l, N, { b: true, a: "c" }));
   if (d.pickup) out.push(T("GEL-AL · Müşteri gelip alacak", N, { b: true, a: "c" }));
   if (d.notes?.trim()) out.push(T(`NOT: ${d.notes.trim()}`, N, { b: true, box: true }));
 
@@ -154,7 +158,8 @@ function buildPlatformReceipt(d: PlatformReceipt, footer: ReceiptLine[] = []): R
   if (!d.pickup && c.address) out.push(T(c.address, MD, { b: true }));
   const sub = d.pickup ? [] : [c.detail, c.district].filter(Boolean);
   if (sub.length) out.push(T(sub.join(" · "), N));
-  if (c.name || c.phone) out.push(R(c.name ?? "", c.phone ?? "", N, true));
+  if (c.name) out.push(R(c.name, c.phone ?? "", N, true));
+  else if (c.phone) out.push(T(c.phone, MD, { b: true })); // telefon müşterisi: ad yok
   if (c.pin) out.push(T(`Arama kodu: ${c.pin}`, SM));
 
   // Ürünler — panel fişindeki gibi ÜRÜN / AD / TUTAR tablosu.
@@ -180,6 +185,7 @@ function buildPlatformReceipt(d: PlatformReceipt, footer: ReceiptLine[] = []): R
   if (d.deliveryFee) out.push(R("Teslimat", price(d.deliveryFee), SM));
   if (hasBreakdown) out.push({ k: "hr", solid: true, w: 2 });
   out.push(R("TOPLAM", money(d.total), LG, true));
+  out.push(...(d.afterTotal ?? []));
   out.push(...footer);
   out.push({ k: "sp", h: 12 });
   return out;
@@ -205,7 +211,7 @@ export function buildTrendyolReceipt(
   },
 ): ReceiptLine[] {
   const o = mapTrendyolPackageToOrder(p);
-  return buildPlatformReceipt({
+  return buildOrderReceipt({
     title: `TRENDYOL · ${opts.accountName}`,
     warning: opts.accepted
       ? undefined
@@ -244,7 +250,7 @@ export function buildTrendyolReceipt(
 // ─── Yemeksepeti kasa fişi ─────────────────────────────────────────────────
 // Sistem siparişi otomatik kabul edince basılır. Düzen Trendyol fişiyle aynı.
 export function buildYemeksepetiReceipt(o: Order, footer: ReceiptLine[] = []): ReceiptLine[] {
-  return buildPlatformReceipt({
+  return buildOrderReceipt({
     title: "YEMEKSEPETİ",
     number: String(o.orderCode ?? o.orderNumber),
     createdAt: new Date(o.createdAt),
@@ -381,8 +387,7 @@ export function buildTestReceipt(accountNames: string[], printerName: string): R
 
 // ─── Panel siparişi kasa fişi ───────────────────────────────────────────────
 // Telefondan girilen siparişte "Kasa yazıcısından bas" seçilince kasa programı
-// basar. İçerik tarayıcıdaki ThermalReceipt ile aynı: müşteri, not, ürünler,
-// indirim, toplam, eski açık hesap ve ödeme.
+// basar. Düzen uygulama fişleriyle, içerik tarayıcıdaki ThermalReceipt ile aynı.
 
 const PANEL_PAY: Record<string, string> = {
   cash: "NAKİT",
@@ -401,82 +406,74 @@ const fmtPhone = (phone: string) => {
 
 export function buildPanelReceipt(
   o: Order,
+  { shopName, footer }: { shopName: string; footer: ReceiptLine[] },
   openAccounts?: CustomerOpenAccounts | null,
   debtMode: DebtPrintMode = "detail",
-  footer: ReceiptLine[] = [],
 ): ReceiptLine[] {
-  const out: ReceiptLine[] = [];
-  out.push({ k: "t", x: "KONAK KEBAP", s: 3, b: true, a: "c" });
-  out.push({ k: "t", x: "Paket Servis", s: 1, a: "c" });
-  out.push({ k: "hr" });
-  out.push({ k: "r", l: `Sipariş #${o.orderNumber}`, r: clock(new Date(o.createdAt)), s: 2, b: true });
-  out.push({ k: "hr" });
-
-  if (o.customer.phone) out.push({ k: "t", x: fmtPhone(o.customer.phone), s: 2, b: true });
-  if (o.customer.name) out.push({ k: "t", x: o.customer.name, s: 1 });
-  if (o.customer.district) out.push({ k: "t", x: o.customer.district, s: 1 });
-  if (o.customer.address) out.push({ k: "t", x: o.customer.address, s: 2 });
-  if (o.customer.addressDetail) out.push({ k: "t", x: o.customer.addressDetail, s: 1, b: true });
-  if (o.notes?.trim()) {
-    out.push({ k: "hr" });
-    out.push({ k: "t", x: "NOT:", s: 1, b: true });
-    out.push({ k: "t", x: o.notes.trim(), s: 2, b: true });
+  const label = (method: string, brand?: string) =>
+    `${PANEL_PAY[method] ?? "—"}${method === "meal_card" && brand ? ` · ${BRAND[brand] ?? brand}` : ""}`;
+  const pay = o.payment;
+  const paymentNotes: string[] = [];
+  if (o.paymentStatus === "open") paymentNotes.push("AÇIK HESAP (ödenmedi)");
+  if (pay.method === "iban") {
+    if (pay.ibanName) paymentNotes.push(pay.ibanName);
+    if (pay.ibanNumber) paymentNotes.push(pay.ibanNumber);
   }
-  out.push({ k: "hr" });
 
-  for (const it of o.items ?? []) {
-    const portion = it.portion ? SHORT_PORTION[it.portion.size] : undefined;
-    const name = `${it.product?.name ?? "Ürün"}${portion ? ` ${portion}` : ""}`;
-    out.push({ k: "r", l: `${it.quantity ?? 1} x ${name}`, r: money(it.totalPrice ?? 0), s: 2, b: true });
-    for (const opt of it.options ?? []) {
-      const extra = it.optionExtras?.find((e) => e.label === opt)?.price;
-      out.push({ k: "t", x: `   – ${opt.toLocaleUpperCase("tr")}${extra ? ` (+${extra})` : ""}`, s: 1, b: true });
-    }
-    if (it.note?.trim()) out.push({ k: "t", x: `   Not: ${it.note.trim()}`, s: 1, b: true });
-  }
-  out.push({ k: "hr" });
-
-  out.push({ k: "r", l: "Ara Toplam", r: money(o.subtotal ?? 0), s: 1 });
-  if (o.discount?.amount) {
-    const label = o.discount.type === "percent" ? `İndirim (%${o.discount.value})` : "İndirim";
-    out.push({ k: "r", l: label, r: `-${money(o.discount.amount)}`, s: 1 });
-  }
-  if (o.deliveryFee) out.push({ k: "r", l: "Teslimat", r: money(o.deliveryFee), s: 1 });
-  out.push({ k: "r", l: "TOPLAM", r: money(o.total), s: 3, b: true });
-
+  const debt: ReceiptLine[] = [];
   if (debtMode !== "none" && openAccounts && openAccounts.orders.length > 0) {
-    out.push({ k: "hr" });
-    out.push({ k: "r", l: `ESKİ AÇIK HESAP (${openAccounts.count})`, r: money(openAccounts.total), s: 1, b: true });
+    debt.push({ k: "hr" });
+    debt.push(R(`ESKİ AÇIK HESAP (${openAccounts.count})`, money(openAccounts.total), N, true));
     for (const d of debtMode === "detail" ? openAccounts.orders : []) {
       const day = new Date(d.createdAt).toLocaleDateString("tr-TR", { timeZone: TZ, day: "2-digit", month: "short" });
-      out.push({ k: "r", l: `#${d.orderNumber} · ${day}`, r: money(d.total), s: 1 });
-      for (const it of d.items) out.push({ k: "t", x: `   ${it.quantity}x ${it.name}`, s: 1 });
+      debt.push(R(`#${d.orderNumber} · ${day}`, price(d.total), N));
+      for (const it of d.items) debt.push(T(`  ${it.quantity}x ${it.name}`, SM));
     }
-    out.push({ k: "r", l: "GENEL TOPLAM", r: money(o.total + openAccounts.total), s: 3, b: true });
+    debt.push({ k: "hr", solid: true, w: 2 });
+    debt.push(R("GENEL TOPLAM", money(o.total + openAccounts.total), LG, true));
   }
-  out.push({ k: "hr" });
 
-  const parts = o.payment.split?.length ? o.payment.split : null;
-  if (parts) {
-    out.push({ k: "t", x: "ÖDEME (BÖLÜNMÜŞ)", s: 1, b: true });
-    for (const p of parts) out.push({ k: "r", l: PANEL_PAY[p.method] ?? p.method, r: money(p.amount), s: 2, b: true });
-  } else {
-    const brand = o.payment.method === "meal_card" && o.payment.mealCardBrand
-      ? ` · ${BRAND[o.payment.mealCardBrand] ?? o.payment.mealCardBrand}`
-      : "";
-    out.push({ k: "t", x: `${PANEL_PAY[o.payment.method] ?? "—"}${brand}`, s: 2, b: true, a: "c" });
-  }
-  if (o.payment.method === "iban") {
-    if (o.payment.ibanName) out.push({ k: "t", x: `Ad Soyad: ${o.payment.ibanName}`, s: 1 });
-    if (o.payment.ibanNumber) out.push({ k: "t", x: o.payment.ibanNumber, s: 1, b: true });
-  }
-  if (o.paymentStatus === "open") out.push({ k: "t", x: "AÇIK HESAP (ödenmedi)", s: 2, b: true, a: "c" });
-  // Karekodlu yorum isteği "Afiyet olsun"u zaten taşır; yoksa eski kapanış yazısı.
-  if (!footer.some((l) => l.k === "qr")) {
-    out.push({ k: "hr" });
-    out.push({ k: "t", x: "Afiyet olsun!", s: 1, b: true, a: "c" });
-  }
-  out.push(...footer);
-  out.push({ k: "sp" });
-  return out;
+  // Karekodlu yorum isteği "Afiyet olsun"u zaten taşır; yoksa kapanış yazısı.
+  const closing: ReceiptLine[] = footer.some((l) => l.k === "qr")
+    ? []
+    : [{ k: "hr" }, T("Afiyet olsun!", N, { b: true, a: "c" })];
+
+  return buildOrderReceipt({
+    title: shopName,
+    number: String(o.orderNumber),
+    createdAt: new Date(o.createdAt),
+    payment: pay.split?.length
+      ? pay.split.map((p) => `${label(p.method, p.mealCardBrand)}: ${money(p.amount)}`).join("\n")
+      : label(pay.method, pay.mealCardBrand),
+    paymentNotes,
+    notes: o.notes,
+    customer: {
+      name: o.customer.name?.trim() || undefined,
+      phone: o.customer.phone ? fmtPhone(o.customer.phone) : undefined,
+      address: o.customer.address,
+      detail: o.customer.addressDetail,
+      district: o.customer.district,
+    },
+    items: (o.items ?? []).map((it) => {
+      const portion = it.portion ? SHORT_PORTION[it.portion.size] : undefined;
+      return {
+        qty: it.quantity ?? 1,
+        name: `${it.product?.name ?? "Ürün"}${portion ? ` ${portion}` : ""}`,
+        total: it.totalPrice ?? 0,
+        details: (it.options ?? []).map((opt) => {
+          const extra = it.optionExtras?.find((e) => e.label === opt)?.price;
+          return `${opt.toLocaleUpperCase("tr")}${extra ? ` (+${extra})` : ""}`;
+        }),
+        removed: [],
+        note: it.note?.trim() || undefined,
+      };
+    }),
+    subtotal: o.subtotal,
+    discount: o.discount?.amount
+      ? { label: o.discount.type === "percent" ? `İndirim (%${o.discount.value})` : "İndirim", amount: o.discount.amount }
+      : undefined,
+    deliveryFee: o.deliveryFee,
+    total: o.total,
+    afterTotal: debt,
+  }, [...closing, ...footer]);
 }

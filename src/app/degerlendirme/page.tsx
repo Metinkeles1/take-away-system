@@ -13,8 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { COMPLAINT_MAX, NOTE_MAX, type FeedbackConfig, type FeedbackType } from "@/lib/feedbackSlip";
 
-// Sipariş fişlerinin altına kendiliğinden eklenen değerlendirme alanının ayarı:
-// nerede çıksın, ne yazsın.
+// Fiş ayarları: telefon fişindeki işletme adı ve sipariş fişlerinin altına
+// kendiliğinden eklenen değerlendirme alanı (nerede çıksın, ne yazsın).
 
 // Önizleme: fişin son satırı + değerlendirme alanı (yeri anlaşılsın diye).
 function ReceiptEnd({ title, on, type, config }: { title: string; on: boolean; type: FeedbackType; config: FeedbackConfig }) {
@@ -101,9 +101,9 @@ export default function FeedbackSettingsPage() {
             <Star className="size-5" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Değerlendirme Alanı</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Fiş Ayarları</h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Sipariş fişinin altına eklenen kısa not: yorum ister, sorun varsa size yazmasını sağlar.
+              Sipariş fişinde yazan işletme adı ve fişin altındaki kısa değerlendirme notu.
             </p>
           </div>
         </header>
@@ -111,10 +111,23 @@ export default function FeedbackSettingsPage() {
         <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
           <Card className="min-w-0 py-0">
             <CardContent className="flex flex-col gap-5 p-4">
-              <section className="flex flex-col gap-3">
+              <section className="space-y-1.5">
+                <Label htmlFor="fb-shop">Telefon siparişi fişindeki işletme adı</Label>
+                <Input
+                  id="fb-shop"
+                  value={cfg.shopName}
+                  maxLength={40}
+                  onChange={(e) => set({ shopName: e.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Trendyol fişinde bunu ayarlamanız gerekmez: sipariş hangi işletmeden geldiyse onun adı basılır.
+                </p>
+              </section>
+
+              <section className="flex flex-col gap-3 border-t pt-4">
                 <Label className="flex items-center gap-2 font-semibold">
                   <Checkbox checked={cfg.onApp} onCheckedChange={(v) => set({ onApp: v === true })} />
-                  Trendyol ve Yemeksepeti fişlerine ekle
+                  Trendyol ve Yemeksepeti fişine puan isteği ekle
                 </Label>
                 {cfg.onApp && (
                   <div className="space-y-1.5">
@@ -132,7 +145,7 @@ export default function FeedbackSettingsPage() {
               <section className="flex flex-col gap-3 border-t pt-4">
                 <Label className="flex items-center gap-2 font-semibold">
                   <Checkbox checked={cfg.onPanel} onCheckedChange={(v) => set({ onPanel: v === true })} />
-                  Telefon siparişi fişlerine ekle
+                  Telefon siparişi fişine yorum isteği ekle
                 </Label>
                 {cfg.onPanel && (
                   <>
