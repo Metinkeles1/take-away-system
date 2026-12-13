@@ -33,6 +33,7 @@ import {
   Gauge,
   UserRound,
   HeartHandshake,
+  Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { kind: "leaf", href: "/gun-sonu",   label: "Gün Sonu",     icon: ReceiptText,    color: "text-violet-400", activeBg: "bg-violet-500/15" },
       { kind: "leaf", href: "/open-accounts", label: "Açık Hesaplar", icon: Wallet,     color: "text-amber-400",  activeBg: "bg-amber-500/15" },
       { kind: "leaf", href: "/geri-kazan", label: "Geri Kazan",   icon: HeartHandshake, color: "text-rose-400",   activeBg: "bg-rose-500/15" },
+      { kind: "leaf", href: "/degerlendirme", label: "Değerlendirme Fişi", icon: Star, color: "text-yellow-400", activeBg: "bg-yellow-500/15" },
     ],
   },
   {
