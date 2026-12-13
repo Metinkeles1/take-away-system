@@ -30,6 +30,7 @@ import {
 } from "@/types";
 import { normalizeSplit, primaryPart } from "@/lib/orders/paymentSplit";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
+import { queueOrderCancelStations, type EditedOrder } from "@/lib/printAgent/stations";
 import { applyCollection } from "@/lib/orders/collections";
 import {
   getOpenAccountsByPhone,
@@ -333,6 +334,13 @@ export async function updateOrderStatus(
       await OrderModel.updateOne(
         { id },
         { $set: { deliveredAt: now, deliveryDurationMin: durationMin } },
+      );
+    }
+
+    // İptal → fişi gitmiş istasyona (fırın) "YAPMAYIN" fişi. Hata iptali engellemez.
+    if (status === "cancelled") {
+      await queueOrderCancelStations(id, doc.toObject() as unknown as EditedOrder).catch((e) =>
+        console.error("[updateOrderStatus] istasyon iptal fişi gönderilemedi", e),
       );
     }
 
@@ -674,7 +682,12 @@ export async function setOrderPaymentStatus(
 export async function deleteOrder(id: string): Promise<{ ok: boolean; error?: string }> {
   try {
     await connectDB();
-    await OrderModel.findOneAndDelete({ id });
+    const doc = await OrderModel.findOneAndDelete({ id }).lean<EditedOrder>();
+    if (doc) {
+      await queueOrderCancelStations(id, doc).catch((e) =>
+        console.error("[deleteOrder] istasyon iptal fişi gönderilemedi", e),
+      );
+    }
     return { ok: true };
   } catch (error) {
     console.error("[deleteOrder]", error);

@@ -15,6 +15,7 @@ import {
 import { resolveDiscount } from "@/lib/orders/discount";
 import { normalizeSplit } from "@/lib/orders/paymentSplit";
 import { recordCustomerAddress } from "@/lib/customers/recordAddress";
+import { queueOrderEditStations, type EditedOrder } from "@/lib/printAgent/stations";
 
 interface UpdateOrderDetailsInput {
   items: OrderItem[];
@@ -84,7 +85,8 @@ export async function updateOrderDetails(
     // eski değerler takılı kalmasın (örn. nakitten karta geçince para üstü).
     const payment = buildPayment(input.payment, total);
 
-    await OrderModel.findOneAndUpdate(
+    // Güncelleme ÖNCESİ kaydı döner → fırın fişinde neyin değiştiği buradan çıkar.
+    const before = await OrderModel.findOneAndUpdate(
       { id },
       {
         items: input.items,
@@ -95,7 +97,16 @@ export async function updateOrderDetails(
         ...(discount ? { discount } : { $unset: { discount: 1 } }),
         ...(payment ? { payment } : {}),
       },
-    );
+    ).lean<EditedOrder>();
+
+    // Ürün/not değiştiyse istasyona (fırın) değişiklik fişi. Hata kaydı engellemez.
+    if (before) {
+      try {
+        await queueOrderEditStations(id, before, { items: input.items, notes: input.notes });
+      } catch (e) {
+        console.error("[updateOrderDetails] istasyon değişiklik fişi gönderilemedi", e);
+      }
+    }
 
     revalidatePath("/orders");
     revalidatePath(`/orders/${id}`);

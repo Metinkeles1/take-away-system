@@ -9,6 +9,7 @@ import {
   runIntake,
   touchDevice,
 } from "@/lib/printAgent/agent";
+import { queueTrendyolCancels } from "@/lib/printAgent/stations";
 import { syncTrendyolCourierPackages } from "@/actions/trendyolCourier";
 import { pusherPublicInfo } from "@/lib/pusher/server";
 
@@ -60,6 +61,9 @@ export async function POST(req: NextRequest) {
     const { accepted } = r;
     // Kabul edilen paketler "Picking"e geçti → panel/kurye deposunu tazele.
     if (accepted > 0) after(() => syncTrendyolCourierPackages().catch(() => undefined));
+    // Trendyol'da iptal edilen sipariş için fırına iptal fişi. Yanıttan sonra:
+    // yeni siparişin fişini bekletmesin; fiş çıkarsa program Pusher'dan dürtülür.
+    if (handled) after(() => queueTrendyolCancels().catch((err) => console.error("[station trendyol cancels]", err)));
   } catch (err) {
     console.error("[print-agent intake]", err);
   }
