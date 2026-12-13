@@ -8,7 +8,8 @@ import "server-only";
 //
 // Kategori: panel siparişinde ürünün kendi kategorisi. Trendyol / Yemeksepeti
 // ürünlerinde kategori yok → ad menüdeki ürünlerle eşleştirilir (tam ad, sonra
-// "içinde geçen" en uzun ürün adı, sonra kategori adı: "… Pide" → pide).
+// "içinde geçen" en uzun ürün adı, sonra kategori adı: "… Pide" → pide, en son
+// menüde bu adla başlayan ürünler: "Pizza" → "Pizza Küçük / Orta / Büyük").
 // Hiç eşleşmeyen ürün yedek istasyona "(?)" işaretiyle düşer.
 
 import { connectDB } from "@/lib/mongodb";
@@ -98,13 +99,22 @@ async function catalogMatcher(): Promise<Matcher> {
     .sort((a, b) => b.n.length - a.n.length);
 
   const catMatch = (value?: string): Match | null => (value ? { category: value, productId: null, name: null } : null);
+  // Platformda kısa ad, menüde boy boy ürün: "Pizza" → "Pizza Küçük", "Pizza Orta"…
+  // Hangi boy olduğu bilinmez → yalnız kategori alınır, o da hepsinde aynıysa.
+  // Yoksa pizza hiç eşleşmeyip fırın fişinden düşüyordu (13.12 #11937793643).
+  const prefixMatch = (n: string): Match | null => {
+    const hits = partial.filter((p) => n.length >= 4 && p.n.startsWith(n));
+    const category = hits[0]?.m.category;
+    return hits.every((h) => h.m.category === category) ? catMatch(category) : null;
+  };
   const one = (raw: string): Match | null => {
     const n = norm(raw);
     if (!n) return null;
     return (
       exact.get(n) ??
       partial.find((p) => n.includes(p.n))?.m ??
-      catMatch(catKeys.find((c) => n.includes(c.n))?.value)
+      catMatch(catKeys.find((c) => n.includes(c.n))?.value) ??
+      prefixMatch(n)
     );
   };
   // "Kıymalı Pide + ayran (270ml)" gibi set ürünlerde asıl ürün "+"dan önceki
