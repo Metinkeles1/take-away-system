@@ -233,6 +233,22 @@ function liveUpdate(o: Obj, seenAt: Date) {
   return set;
 }
 
+// Canlı üründe müşterinin seçimleri ("Hepsi acısız", menünün içeceği) hiç
+// yakalanamıyor: hangi alanda geldiği bilinmiyor. Tanımadığımız dolu alan taşıyan
+// ürünler ham saklanır (kind "live-items") → alan adı görülünce liveUpdate'e eklenir.
+const KNOWN_ITEM_LISTS = ["toppings", "options", "subItems"];
+function unknownItemFields(items: unknown): Obj[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter(isObj)
+    .filter((it) =>
+      Object.entries(it).some(
+        ([k, v]) =>
+          !KNOWN_ITEM_LISTS.includes(k) && (Array.isArray(v) ? v.length > 0 : isObj(v) && Object.keys(v).length > 0),
+      ),
+    );
+}
+
 /**
  * Eklentiden gelen yakalamaları işler. Bilinen formatlar YemeksepetiOrder'a
  * yazılır; tanınmayan canlı yanıtlar ham saklanır (3 gün).
@@ -313,6 +329,10 @@ export function parseCaptures(captures: YsCapture[]) {
     ignored++;
   }
   for (const [orderId, { at, o }] of live) {
+    const unknown = unknownItemFields(o.items);
+    if (unknown.length) {
+      raw.push({ kind: "live-items", url: `live-items/${orderId}`, body: unknown, capturedAt: new Date(at) });
+    }
     ops.push({
       updateOne: {
         filter: { orderId },

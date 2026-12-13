@@ -19,7 +19,6 @@ import OrderModel from "@/models/Order";
 import YemeksepetiOrderModel from "@/models/YemeksepetiOrder";
 import TrendyolAutoJobModel from "@/models/TrendyolAutoJob";
 import { listTrendyolPackages, type TrendyolPackage } from "@/lib/integrations/trendyol/client";
-import { lineChoiceGroups } from "@/lib/integrations/trendyol/packageUtils";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
 import { isYsCancelled, ysDocToOrder, type YsOrderDoc } from "@/lib/yemeksepeti/toOrder";
 import { getMenuCategories } from "@/actions/menuCategories";
@@ -28,10 +27,10 @@ import type { OrderItem } from "@/types";
 import {
   buildStationTestTicket,
   buildStationTicket,
-  choiceGroupText,
   type StationTicketItem,
   type StationTicketOrder,
 } from "./receipt";
+import { contentParts, countedName, trendyolLineDetails } from "./lineDetails";
 import { buildStationChangeTicket, diffStationItems } from "./changeTicket";
 import type { TallyItem } from "./backlog";
 import { defaultStationConfig, type PrintStation, type PrintStationConfig } from "./stationTypes";
@@ -136,18 +135,22 @@ async function catalogMatcher(): Promise<Matcher> {
 // tally: bekleyen sayımına giren ad + adet.
 type RoutedItem = { category: string | null; productId: string | null; ticket: StationTicketItem; tally: TallyItem };
 
-function splitByStation(cfg: PrintStationConfig, items: RoutedItem[]) {
+function stationFinder(cfg: PrintStationConfig) {
   const stationOf = new Map<string, string>();
   for (const s of cfg.stations) for (const c of s.categories) stationOf.set(c, s.id);
   const productStation = new Map<string, string>();
   for (const s of cfg.stations) for (const p of s.products ?? []) productStation.set(p, s.id);
+  return (it: { category: string | null; productId: string | null }): string | undefined =>
+    (it.productId ? productStation.get(it.productId) : undefined) ??
+    (it.category === null ? cfg.fallbackStationId || undefined : stationOf.get(it.category));
+}
 
+function splitByStation(cfg: PrintStationConfig, items: RoutedItem[]) {
+  const stationFor = stationFinder(cfg);
   const byStation = new Map<string, StationTicketItem[]>();
   const tallyOf = new Map<string, TallyItem[]>();
   for (const it of items) {
-    const sid =
-      (it.productId ? productStation.get(it.productId) : undefined) ??
-      (it.category === null ? cfg.fallbackStationId : stationOf.get(it.category));
+    const sid = stationFor(it);
     if (!sid) continue; // istasyonu olmayan kategori (içecek, tatlı…) → yalnız kasa fişi
     const ticket = it.category === null ? { ...it.ticket, unmatched: true } : it.ticket;
     byStation.set(sid, [...(byStation.get(sid) ?? []), ticket]);
@@ -432,7 +435,7 @@ export async function queueTrendyolCancels(): Promise<void> {
       `${key}-x`,
       `ty:${p.id}`,
       { source: "TRENDYOL", number: String(p.orderNumber), createdAt: new Date(p.packageCreationDate) },
-      await trendyolItems(p),
+      await trendyolItems(cfg, p),
       CANCEL_LOOKBACK_MS,
     );
   }
@@ -450,25 +453,62 @@ export async function lastOrderStation(orderId: string): Promise<{ at: Date; pri
   return { at: j.printedAt ?? j.createdAt, printed: !!j.printedAt };
 }
 
+// Menünün içindeki ürün başka istasyonunsa oraya da gider: "Aile Menü"deki 4
+// lahmacun, "Kebap Menü"ye eklenen lahmacun → fırın. Müşterinin seçtiklerine hep
+// bakılır; içerik yazısına yalnız menünün kendisi hiçbir kategoriye uymuyorsa
+// (yoksa "Kilo Kanat"ın yanındaki tırnak pide de fırına fiş bastırırdı).
 async function trendyolItems(
+  cfg: PrintStationConfig,
   p: TrendyolPackage,
   groupName?: (id: number) => string | undefined,
 ): Promise<RoutedItem[]> {
   const match = await catalogMatcher();
-  return p.lines.map((line) => {
-    const c = lineChoiceGroups(line, groupName);
+  const stationFor = stationFinder(cfg);
+  return p.lines.flatMap((line) => {
+    const c = trendyolLineDetails(line, groupName, false);
     const m = match(line.name);
-    return {
+    const qty = line.items?.length || 1;
+    const main: RoutedItem = {
       category: m?.category ?? null,
       productId: m?.productId ?? null,
-      tally: { n: m?.name ?? line.name, q: line.items?.length || 1 },
+      tally: { n: m?.name ?? line.name, q: qty },
       ticket: {
-        qty: String(line.items?.length || 1),
+        qty: String(qty),
         name: line.name,
-        details: c.groups.map((g) => choiceGroupText(g, false)),
+        contents: c.contents,
+        details: c.choices.map((g) => g.text),
         removed: c.removed,
       },
     };
+    const mainStation = stationFor(main);
+    const parts = [
+      ...c.choices.flatMap((g) => g.names.map(countedName)),
+      ...(!m && c.contents ? contentParts(c.contents) : []),
+    ];
+    const inner = parts.flatMap((part): RoutedItem[] => {
+      const pm = match(part.name);
+      const sid = pm && stationFor(pm);
+      if (!pm || !sid || sid === mainStation) return [];
+      const q = part.qty * qty;
+      return [
+        {
+          category: pm.category,
+          productId: pm.productId,
+          tally: { n: pm.name ?? part.name, q },
+          ticket: {
+            qty: String(q),
+            name: part.name.charAt(0).toLocaleUpperCase("tr") + part.name.slice(1),
+            // Yalnız bu ürünü ilgilendiren seçim: "Lahmacun Acı: Acılı".
+            details: [
+              `${line.name.replace(/\s*\(.*\)\s*$/, "")} içinden`,
+              ...c.choices.filter((g) => g.label && match(g.label)?.category === pm.category).map((g) => g.text),
+            ],
+            removed: [],
+          },
+        },
+      ];
+    });
+    return [main, ...inner];
   });
 }
 
@@ -490,7 +530,7 @@ export async function queueTrendyolStations(
       createdAt: new Date(p.packageCreationDate),
       notes: mapTrendyolPackageToOrder(p).notes,
     },
-    await trendyolItems(p, groupName),
+    await trendyolItems(cfg, p, groupName),
   );
 }
 

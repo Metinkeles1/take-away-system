@@ -15,7 +15,7 @@
 
 import type { TrendyolPackage } from "@/lib/integrations/trendyol/client";
 import { mapTrendyolPackageToOrder } from "@/lib/integrations/trendyol/courierMap";
-import { lineChoiceGroups, type ChoiceGroup } from "@/lib/integrations/trendyol/packageUtils";
+import { bullet, trendyolLineDetails } from "./lineDetails";
 import type { CustomerOpenAccounts, DebtPrintMode, Order } from "@/types";
 
 type Size = 1 | 2 | 3 | 4;
@@ -97,20 +97,11 @@ const R = (l: string, r: string, pt: number, b?: boolean): ReceiptLine => ({
   b,
 });
 
-const R3 = (c: [string, string, string], pt: number, o: { b?: boolean; u?: boolean } = {}): ReceiptLine => ({
-  k: "r3",
-  c,
-  x: `${c[1]} ${c[0]}  ${c[2]}`,
-  pt,
-  f: "m",
-  s: fallbackSize(pt),
-  ...o,
-});
-
 interface PlatformItem {
   qty: number;
   name: string;
   total: number;
+  contents?: string; // menünün içeriği — ürün adının altında küçük yazı
   details: string[];
   removed: string[];
   note?: string;
@@ -162,20 +153,22 @@ function buildOrderReceipt(d: OrderReceipt, footer: ReceiptLine[] = []): Receipt
   else if (c.phone) out.push(T(c.phone, MD, { b: true })); // telefon müşterisi: ad yok
   if (c.pin) out.push(T(`Arama kodu: ${c.pin}`, SM));
 
-  // Ürünler — panel fişindeki gibi ÜRÜN / AD / TUTAR tablosu.
-  out.push({ k: "hr" });
-  out.push(T("SİPARİŞ", SM, { b: true }));
-  out.push(R3(["ÜRÜN", "AD", "TUTAR"], SM, { b: true, u: true }));
-  for (const it of d.items) {
-    out.push(R3([it.name, `x${it.qty}`, price(it.total)], N, { b: true }));
+  // Ürünler — adet başta, ad büyük; altında küçük yazıyla menünün içeriği, sonra
+  // müşterinin seçtikleri. Ürünler arası çizgi: kalabalık siparişte karışmasın.
+  out.push({ k: "hr", solid: true });
+  d.items.forEach((it, i) => {
+    if (i) out.push({ k: "hr" });
+    out.push(R(`${it.qty} x ${it.name}`, price(it.total), MD, true));
+    if (it.contents) out.push(T(it.contents, SM));
     // Seçimler kalın (ince yazı termal yazıcıda silik çıkıyordu) ve her biri
     // ayrı satırda: menülerde virgüllü tek satır okunmuyordu.
-    for (const d of it.details) out.push(T(`  • ${d}`, N, { b: true }));
+    if (it.qty > 1 && it.details.length > 1) out.push(T("Her birinde:", SM, { b: true }));
+    for (const d of it.details) out.push(T(`  ${bullet(d)}`, N, { b: true }));
     if (it.removed.length) {
-      out.push(T(`  – ${it.removed.map((r) => r.toLocaleUpperCase("tr")).join(", ")} İSTEMİYOR`, N, { b: true }));
+      out.push(T(`${it.removed.map((r) => r.toLocaleUpperCase("tr")).join(", ")} İSTEMİYOR`, N, { b: true, box: true }));
     }
-    if (it.note) out.push(T(`  Not: ${it.note}`, N, { b: true }));
-  }
+    if (it.note) out.push(T(`Not: ${it.note}`, N, { b: true, box: true }));
+  });
 
   // Toplam — ara kalemler yalnız toplamdan farklıysa.
   out.push({ k: "hr", solid: true });
@@ -189,14 +182,6 @@ function buildOrderReceipt(d: OrderReceipt, footer: ReceiptLine[] = []): Receipt
   out.push(...footer);
   out.push({ k: "sp", h: 12 });
   return out;
-}
-
-// "Pide Seçimi: Kuşbaşılı + Kaşarlı" · fiyatlı seçimde "(+249,00)".
-export function choiceGroupText(g: ChoiceGroup, withPrice: boolean): string {
-  const items = g.items
-    .map((i) => `${i.name}${withPrice && i.price ? ` (+${price(i.price)})` : ""}`)
-    .join(" + ");
-  return g.label ? `${g.label}: ${items}` : items;
 }
 
 export function buildTrendyolReceipt(
@@ -234,12 +219,13 @@ export function buildTrendyolReceipt(
     },
     items: p.lines.map((line) => {
       const qty = line.items?.length || 1;
-      const c = lineChoiceGroups(line, opts.groupName);
+      const c = trendyolLineDetails(line, opts.groupName, true);
       return {
         qty,
         name: line.name,
         total: (line.unitSellingPrice ?? line.price ?? 0) * qty,
-        details: c.groups.map((g) => choiceGroupText(g, true)),
+        contents: c.contents,
+        details: c.choices.map((g) => g.text),
         removed: c.removed,
       };
     }),
@@ -288,6 +274,7 @@ export function buildYemeksepetiReceipt(o: Order, footer: ReceiptLine[] = []): R
 export interface StationTicketItem {
   qty: string; // "2" · "1.5 porsiyon" gibi
   name: string;
+  contents?: string; // menünün içeriği (küçük yazı)
   details: string[]; // seçimler / ekstralar
   removed: string[]; // "soğan" → "SOĞAN İSTEMİYOR"
   note?: string;
@@ -331,7 +318,8 @@ export function buildStationTicket(
   items.forEach((it, i) => {
     if (i) out.push({ k: "hr" });
     out.push({ k: "t", x: `${it.qty} x ${it.name}${it.unmatched ? " (?)" : ""}`, s: 3, pt: 18, b: true });
-    for (const d of it.details) out.push({ k: "t", x: `   • ${d}`, s: 2, pt: 14, b: true });
+    if (it.contents) out.push({ k: "t", x: it.contents, s: 1, pt: 11, b: true });
+    for (const d of it.details) out.push({ k: "t", x: `   ${bullet(d)}`, s: 2, pt: 14, b: true });
     for (const r of it.removed) out.push({ k: "t", x: `   – ${r} İSTEMİYOR`, s: 2, pt: 14, b: true });
     if (it.note) out.push({ k: "t", x: `   Not: ${it.note}`, s: 2, pt: 14, b: true });
   });
