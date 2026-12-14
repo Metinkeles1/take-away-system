@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useState } from "react";
-import { Banknote, CreditCard, Landmark, Loader2, MapPin, MessageSquareText, Phone, Ticket } from "lucide-react";
+import { Banknote, CreditCard, Landmark, MapPin, MessageSquareText, Phone, Ticket } from "lucide-react";
 
 import { getCashOrderDetail, type CashOrderDetail, type CourierCashOrder } from "@/actions/courierCash";
 import { Button } from "@/components/ui/button";
@@ -66,12 +66,10 @@ export function CashOrderDialog({
   order,
   onClose,
   onTake,
-  taking,
 }: {
   order: CourierCashOrder | null;
   onClose: () => void;
   onTake?: (o: CourierCashOrder) => void;
-  taking?: boolean;
 }) {
   const key = order ? keyOf(order) : null;
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -237,8 +235,7 @@ export function CashOrderDialog({
                 Kapat
               </Button>
               {onTake && (
-                <Button disabled={taking} onClick={() => onTake(order)}>
-                  {taking && <Loader2 className="size-4 animate-spin" />}
+                <Button onClick={() => onTake(order)}>
                   Bu siparişi teslim aldım · {formatCurrency(order.amount)}
                 </Button>
               )}

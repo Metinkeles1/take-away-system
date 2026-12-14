@@ -18,6 +18,7 @@ import { CourierPanel } from "./CourierPanel";
 import { CallCourierSheet } from "./CallCourierSheet";
 import { HourlyBars, PanelStats } from "./PanelStats";
 import { useNewOrderAlert } from "./useNewOrderAlert";
+import { useHandoverQueue } from "./handoverQueue";
 
 // Panel görünümü — tek ekran, sayfa kaymaz. Üstte günün sayıları; altta solda
 // canlı sipariş panosu (kurye bekleyen | kuryede), sağda kuryeler + saatlik
@@ -33,7 +34,7 @@ const DEFAULT_TARGET = 35;
 export function PanelView({
   board,
   summary,
-  cash,
+  cash: serverCash,
   live,
   onChanged,
   onSyncTrendyol,
@@ -42,10 +43,11 @@ export function PanelView({
   summary: PanelSummary | null;
   cash: CourierCashState | null;
   live: boolean;
-  onChanged: () => void;
+  onChanged: () => void | Promise<void>;
   onSyncTrendyol: () => Promise<void>;
 }) {
   const now = useNow();
+  const { cash, saving } = useHandoverQueue(serverCash, onChanged);
   const [channel, setChannel] = useState<Channel>("all");
   const [tab, setTab] = useState<MobileTab>("waiting");
   const [syncing, setSyncing] = useState(false);
@@ -257,7 +259,13 @@ export function PanelView({
           <section className="flex flex-col overflow-hidden rounded-xl border bg-card md:min-h-0 md:flex-1">
             <div className="flex shrink-0 items-center justify-between border-b px-4 py-2">
               <h2 className="text-sm font-semibold">Kuryeler</h2>
-              <span className="text-xs text-muted-foreground">dokun → parayı teslim al</span>
+              {saving > 0 ? (
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3 animate-spin" /> {saving} sipariş kaydediliyor…
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">dokun → parayı teslim al</span>
+              )}
             </div>
             {board === null && cash === null ? (
               <div className="space-y-2 p-4">
@@ -266,7 +274,7 @@ export function PanelView({
                 ))}
               </div>
             ) : (
-              <CourierPanel couriers={couriers} orders={all} cash={cash} now={now} onChanged={onChanged} />
+              <CourierPanel couriers={couriers} orders={all} cash={cash} saving={saving} now={now} onChanged={onChanged} />
             )}
           </section>
           <section className="h-40 shrink-0 overflow-hidden rounded-xl border bg-card lg:h-44 xl:h-52">

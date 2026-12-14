@@ -12,9 +12,10 @@ export default function PanelPage() {
   useTrendyolAutoSync();
 
   // Bir işlemden sonra listeyi hemen, parayı/özeti de tazele.
+  // Dönen söz, kuryedeki paranın güncel hâli ekrana gelince biter.
   const changed = () => {
-    void loadBoard();
     void loadSummary();
+    return loadBoard();
   };
 
   const syncTrendyol = async () => {

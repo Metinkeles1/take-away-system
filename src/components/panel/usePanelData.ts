@@ -33,32 +33,42 @@ export function usePanelData() {
   const [cash, setCash] = useState<CourierCashState | null>(null);
   const [live, setLive] = useState(true);
   const summaryBusy = useRef(false);
+  // Para iki ayrı istekten gelir; geç dönen eski yanıt yenisini ezmesin
+  // (yoksa teslim alınan sipariş listede geri belirir).
+  const cashSeq = useRef({ sent: 0, shown: 0 });
+  const showCash = useCallback((seq: number, next: CourierCashState) => {
+    if (seq < cashSeq.current.shown) return;
+    cashSeq.current.shown = seq;
+    setCash(next);
+  }, []);
 
   // Liste ve kuryedeki para birbirinden bağımsız çekilir: biri başarısız olsa
   // da diğeri güncellenir. "Bağlantı yok" yalnız liste gelmezse gösterilir.
   const loadBoard = useCallback(async () => {
+    const seq = ++cashSeq.current.sent;
     const [board, cashState] = await Promise.allSettled([
       getJson<PanelBoard>("/api/courier/board"),
       getJson<CourierCashState>("/api/courier/cash"),
     ]);
     if (board.status === "fulfilled") setBoard(board.value);
-    if (cashState.status === "fulfilled") setCash(cashState.value);
+    if (cashState.status === "fulfilled") showCash(seq, cashState.value);
     setLive(board.status === "fulfilled"); // gelmezse son veri ekranda kalır
-  }, []);
+  }, [showCash]);
 
   const loadSummary = useCallback(async () => {
     if (summaryBusy.current) return;
     summaryBusy.current = true;
+    const seq = ++cashSeq.current.sent;
     try {
       const s = await getJson<PanelSummary>("/api/panel/summary");
       setSummary(s);
-      setCash(s.cash);
+      showCash(seq, s.cash);
     } catch {
       // özet gelmezse kartlar eski değerde kalır
     } finally {
       summaryBusy.current = false;
     }
-  }, []);
+  }, [showCash]);
 
   const refresh = useCallback(async () => {
     await Promise.all([loadBoard(), loadSummary()]);

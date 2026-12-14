@@ -2,7 +2,6 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { AlertTriangle, Banknote, ChevronRight, CreditCard, History, Landmark, Loader2, Ticket } from "lucide-react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -14,7 +13,7 @@ import { HandoverHistoryDialog } from "@/components/cash/HandoverHistoryDialog";
 import { cn, formatCurrencyShort } from "@/lib/utils";
 import type { Order } from "@/types";
 import { isPlatformOrder } from "@/lib/orders/platform";
-import { handOverCash } from "./orderActions";
+import { takeCash } from "./handoverQueue";
 
 interface Row {
   name: string; // "" = kurye belirtilmeden teslim edilmiş
@@ -69,12 +68,14 @@ export function CourierPanel({
   couriers,
   orders,
   cash,
+  saving,
   now,
   onChanged,
 }: {
   couriers: string[];
   orders: Order[];
   cash: CourierCashState | null;
+  saving: number; // arkada kaydı süren sipariş sayısı
   now: number;
   onChanged: () => void;
 }) {
@@ -145,7 +146,7 @@ export function CourierPanel({
         })}
       </div>
 
-      <CashSheet row={selected} now={now} onClose={() => setOpen(null)} onChanged={onChanged} />
+      <CashSheet row={selected} saving={saving} now={now} onClose={() => setOpen(null)} onChanged={onChanged} />
     </>
   );
 }
@@ -153,17 +154,18 @@ export function CourierPanel({
 // Kuryenin üzerindeki paranın sipariş sipariş dökümü + "teslim aldım".
 function CashSheet({
   row,
+  saving,
   now,
   onClose,
   onChanged,
 }: {
   row: Row | null;
+  saving: number;
   now: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const wide = useWide();
-  const [busy, setBusy] = useState<string | null>(null);
   const [detail, setDetail] = useState<CourierCashOrder | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const items = row?.cash?.orders ?? [];
@@ -174,22 +176,11 @@ function CashSheet({
     return { src, count: list.length, sum: list.reduce((s, o) => s + o.amount, 0) };
   }).filter((c) => c.count > 0);
 
-  const take = async (refs: typeof items, key: string) => {
+  // Ekran beklemez: sipariş listeden hemen düşer, kayıt arkada yapılır.
+  const take = (refs: CourierCashOrder[]) => {
     if (!row) return;
-    setBusy(key);
-    try {
-      const res = await handOverCash(row.name, refs);
-      if (res.ok) {
-        const sum = refs.reduce((s, o) => s + o.amount, 0);
-        toast.success(`${row.name || "Kuryesiz"} — ${formatCurrencyShort(sum)} onaylandı`);
-        setDetail(null);
-      } else toast.error(res.error ?? "Kaydedilemedi");
-      onChanged();
-    } catch {
-      toast.error("Kaydedilemedi");
-    } finally {
-      setBusy(null);
-    }
+    takeCash(row.name, refs);
+    setDetail(null);
   };
 
   // IBAN payı olan sipariş "sadece nakit"e girmez — IBAN onaylanmış sayılmasın.
@@ -299,16 +290,9 @@ function CashSheet({
                           size="sm"
                           variant="ghost"
                           className="h-10 shrink-0 px-3 md:h-8 md:px-2"
-                          disabled={busy !== null}
-                          onClick={() => void take([o], key)}
+                          onClick={() => take([o])}
                         >
-                          {busy === key ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : transferOnly && (o.iban ?? 0) > 0 ? (
-                            "Geldi"
-                          ) : (
-                            "Aldım"
-                          )}
+                          {transferOnly && (o.iban ?? 0) > 0 ? "Geldi" : "Aldım"}
                         </Button>
                       </div>
                     );
@@ -316,22 +300,27 @@ function CashSheet({
                 </div>
 
                 <div className="flex flex-col gap-2 border-t p-4">
-                  <Button className="h-11" disabled={busy !== null} onClick={() => void take(items, "all")}>
-                    {busy === "all" && <Loader2 className="size-4 animate-spin" />}
+                  <Button className="h-11" onClick={() => take(items)}>
                     Hepsini teslim aldım · {formatCurrencyShort(items.reduce((s, o) => s + o.amount, 0))}
                   </Button>
                   {transferMixed && (
-                    <Button variant="outline" className="h-11" disabled={busy !== null} onClick={() => void take(inHand, "inhand")}>
+                    <Button variant="outline" className="h-11" onClick={() => take(inHand)}>
                       IBAN / yemek kartı hariç aldım · {formatCurrencyShort(inHand.reduce((s, o) => s + o.amount, 0))}
                     </Button>
                   )}
                   {mixed && (
-                    <Button variant="outline" className="h-11" disabled={busy !== null} onClick={() => void take(cashOnly, "cash")}>
+                    <Button variant="outline" className="h-11" onClick={() => take(cashOnly)}>
                       Sadece nakiti aldım · {formatCurrencyShort(cashOnly.reduce((s, o) => s + o.cash, 0))}
                     </Button>
                   )}
                 </div>
               </>
+            )}
+
+            {saving > 0 && (
+              <p role="status" className="flex items-center justify-center gap-1.5 border-t px-4 py-2 text-xs text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" /> {saving} sipariş kaydediliyor…
+              </p>
             )}
           </>
         )}
@@ -345,8 +334,7 @@ function CashSheet({
       <CashOrderDialog
         order={detail}
         onClose={() => setDetail(null)}
-        taking={detail ? busy === `${detail.source}:${detail.ref}` : false}
-        onTake={(o) => void take([o], `${o.source}:${o.ref}`)}
+        onTake={(o) => take([o])}
       />
     </Sheet>
   );
