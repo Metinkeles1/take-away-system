@@ -4,15 +4,17 @@ import { Input } from "@/components/ui/input";
 import { ProductImage } from "@/components/products/ProductImage";
 import { productImage, fallbackProductUrl } from "@/lib/images";
 import { cn, formatCurrency } from "@/lib/utils";
-import { ShoppingCart, Plus, Minus, Trash2, SlidersHorizontal, Split, Gift } from "lucide-react";
-import { type OrderDraft } from "@/types";
+import { ShoppingCart, Plus, Minus, Trash2, SlidersHorizontal, Split, Gift, BookmarkPlus } from "lucide-react";
+import { toast } from "sonner";
+import { type ItemOptionGroup, type OrderDraft } from "@/types";
+import { addCategoryOption, getCategoryOptions } from "@/actions/menuOptions";
 import { useMenuStore } from "@/store/menuStore";
 import { useOrderStore } from "@/store/orderStore";
 import { SectionTitle } from "./SectionTitle";
 import { PortionBadge } from "../../PortionBadge";
 import { ItemOptionChips } from "../../ItemOptionChips";
 import { orderItemKey, orderItemUnitPrice } from "@/lib/orders/items";
-import { optionGroupsFor } from "@/lib/orders/itemOptions";
+import { normalizeOptionLabel, optionGroupsFor } from "@/lib/orders/itemOptions";
 
 interface CartListProps {
   items: OrderDraft["items"];
@@ -185,8 +187,53 @@ function ItemRequestPanel({
   const categoryOptions = useMenuStore((s) => s.categoryOptions);
   // Gizli seçenekler güncel üründen okunur (sipariş kaydındaki kopyada yok)
   const liveProduct = useMenuStore((s) => s.items.find((m) => m.id === item.product.id));
+  const [saving, setSaving] = useState(false);
   const selected = item.options ?? [];
   const groups = [...optionGroupsFor(categoryOptions, liveProduct ?? item.product)];
+
+  // Elle yazılan notu kategorinin kalıcı çipine çevirir: virgülle ayrılan her
+  // parça ayrı çip olur ("açık, çok kaşarlı"), satırda seçili gelir, not temizlenir.
+  async function saveNoteAsOption() {
+    const parts = [
+      ...new Set((item.note ?? "").split(",").map(normalizeOptionLabel).filter(Boolean)),
+    ];
+    if (parts.length === 0) return;
+    const category = item.product.category;
+    setSaving(true);
+    try {
+      let catGroups: ItemOptionGroup[] = [];
+      for (const p of parts) catGroups = await addCategoryOption(category, p);
+      // Menü henüz yüklenmediyse tüm listeyi çek; yoksa diğer kategoriler
+      // bir süre varsayılana döner.
+      const current = useMenuStore.getState().categoryOptions ?? (await getCategoryOptions());
+      useMenuStore.setState({ categoryOptions: { ...current, [category]: catGroups } });
+      const unmatched: string[] = [];
+      for (const p of parts) {
+        const k = p.toLocaleLowerCase("tr-TR");
+        const group = catGroups.find((g) =>
+          g.options.some((o) => o.label.toLocaleLowerCase("tr-TR") === k),
+        );
+        const option = group?.options.find((o) => o.label.toLocaleLowerCase("tr-TR") === k);
+        if (!group || !option) {
+          unmatched.push(p);
+          continue;
+        }
+        const line = useOrderStore.getState().draft.items.find((i) => orderItemKey(i) === itemKey);
+        if (!line?.options?.includes(option.label)) toggleItemOption(itemKey, option, group);
+      }
+      // Seçeneğe dönüşemeyen kısım notta kalır; istek siparişten düşmesin.
+      updateItemNote(itemKey, unmatched.join(", "));
+      toast.success(
+        parts.length === 1
+          ? `"${parts[0]}" listeye kaydedildi`
+          : `${parts.length} istek listeye kaydedildi`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Kaydedilemedi");
+    } finally {
+      setSaving(false);
+    }
+  }
   // Listeden kalkmış ama satırda seçili duran (eski sipariş) seçenek de
   // görünsün ki kaldırılabilsin.
   const known = new Set(groups.flatMap((g) => g.options.map((o) => o.label)));
@@ -274,15 +321,31 @@ function ItemRequestPanel({
           )}
         </div>
       )}
-      <Input
-        value={item.note ?? ""}
-        onChange={(e) => updateItemNote(itemKey, e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onDone();
-        }}
-        placeholder="Başka istek (ör. az tuzlu)"
-        className="h-8 text-xs"
-      />
+      <div className="flex items-center gap-1.5">
+        <Input
+          value={item.note ?? ""}
+          onChange={(e) => updateItemNote(itemKey, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onDone();
+          }}
+          placeholder="Başka istek (ör. az tuzlu)"
+          className="h-8 text-xs"
+        />
+        {item.note?.trim() && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={saving}
+            onClick={saveNoteAsOption}
+            title="Bu isteği listeye kaydet; bir dahakine tek dokunuşla seçilsin"
+            className="h-8 shrink-0 gap-1 px-2 text-xs"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            Kaydet
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

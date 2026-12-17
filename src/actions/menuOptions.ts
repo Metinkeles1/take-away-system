@@ -3,7 +3,7 @@
 import { connectDB } from "@/lib/mongodb";
 import SettingModel from "@/models/Setting";
 import type { CategoryOptions, ItemOptionGroup, ProductCategory } from "@/types";
-import { DEFAULT_CATEGORY_OPTIONS } from "@/lib/orders/itemOptions";
+import { DEFAULT_CATEGORY_OPTIONS, normalizeOptionLabel } from "@/lib/orders/itemOptions";
 import { getMenuCategories } from "./menuCategories";
 
 // Kategori seçenekleri tek ayar dokümanında tutulur: { [kategori]: gruplar }.
@@ -43,6 +43,32 @@ function sanitize(groups: ItemOptionGroup[]): ItemOptionGroup[] {
     });
   }
   return clean;
+}
+
+// Sepette elle yazılan isteği kategorinin "İstekler" grubuna kalıcı çip olarak
+// ekler (grup yoksa açılır). Aynı ad zaten varsa dokunmaz. Güncel grupları döner.
+export async function addCategoryOption(
+  category: ProductCategory,
+  label: string,
+): Promise<ItemOptionGroup[]> {
+  const clean = normalizeOptionLabel(label);
+  if (!clean) throw new Error("Boş istek kaydedilemez");
+  const current = (await getCategoryOptions())[category] ?? [];
+  const k = clean.toLocaleLowerCase("tr-TR");
+  if (current.some((g) => g.options.some((o) => o.label.toLocaleLowerCase("tr-TR") === k))) {
+    return current;
+  }
+  const option = { id: Math.random().toString(36).slice(2, 10), label: clean, price: 0 };
+  const idx = current.findIndex((g) => g.mode === "multi" && g.name === "İstekler");
+  const next =
+    idx >= 0
+      ? current.map((g, i) => (i === idx ? { ...g, options: [...g.options, option] } : g))
+      : [
+          ...current,
+          // Rastgele id: adı değiştirilmiş eski "İstekler" grubunun id'siyle çakışmasın
+          { id: Math.random().toString(36).slice(2, 10), name: "İstekler", mode: "multi" as const, options: [option] },
+        ];
+  return saveCategoryOptions(category, next);
 }
 
 export async function saveCategoryOptions(

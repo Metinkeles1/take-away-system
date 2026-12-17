@@ -55,6 +55,13 @@ export const DEFAULT_CATEGORY_OPTIONS = Object.fromEntries(
   ]),
 ) as CategoryOptions;
 
+// Elle yazılan isteğin listeye kaydedilen hâli: boşluklar sadeleşir, en çok
+// 40 harf, baş harf büyük. Sunucu ve sepet aynı kuralı kullanır ki eşleşsin.
+export function normalizeOptionLabel(s: string): string {
+  const t = s.trim().replace(/\s+/g, " ").slice(0, 40).trim();
+  return t.charAt(0).toLocaleUpperCase("tr-TR") + t.slice(1);
+}
+
 export function newOptionId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
