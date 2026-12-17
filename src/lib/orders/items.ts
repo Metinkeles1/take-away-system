@@ -15,7 +15,7 @@ function productPortionKey(item: Pick<OrderItem, "product" | "portion">): string
 // Aynı imzalı satırlar birebir aynı istektir; birleştirilebilir.
 function itemSignature(item: OrderItem): string {
   const options = [...(item.options ?? [])].sort().join(",");
-  return `${productPortionKey(item)}|${options}|${item.note?.trim() ?? ""}`;
+  return `${productPortionKey(item)}|${options}|${item.note?.trim() ?? ""}${item.complimentary ? "|ikram" : ""}`;
 }
 
 let lineSeq = 0;
@@ -26,7 +26,7 @@ export function newLineId(): string {
 
 // Satır seçimsiz ve notsuz mu — ürün kartından eklenen yeni adet buraya eklenir.
 export function isPlainItem(item: OrderItem): boolean {
-  return !(item.options?.length) && !item.note?.trim();
+  return !(item.options?.length) && !item.note?.trim() && !item.complimentary;
 }
 
 // Satırın birim fiyatı — porsiyonluysa ürün fiyatı × çarpan (tam TL'ye yuvarlı),
@@ -39,6 +39,13 @@ export function orderItemUnitPrice(
     ? Math.round(item.product.price * item.portion.multiplier)
     : item.product.price;
   return base + optionExtrasTotal(item);
+}
+
+// Satır tutarı: ikramsa 0, değilse birim fiyat × adet.
+export function orderItemLineTotal(
+  item: Pick<OrderItem, "product" | "portion" | "optionExtras" | "quantity" | "complimentary">,
+): number {
+  return item.complimentary ? 0 : item.quantity * orderItemUnitPrice(item);
 }
 
 export function optionExtrasTotal(item: Pick<OrderItem, "optionExtras">): number {
@@ -63,7 +70,7 @@ export function normalizeOrderItems(items: OrderItem[]): OrderItem[] {
   const merged = new Map<string, OrderItem>();
   for (const raw of items) {
     let item = raw;
-    if (!item.portion && item.quantity > 0 && item.product.price > 0) {
+    if (!item.portion && !item.complimentary && item.quantity > 0 && item.product.price > 0) {
       const baseUnit = item.totalPrice / item.quantity - optionExtrasTotal(item);
       const ratio = baseUnit / item.product.price;
       const portion = PORTION_OPTIONS.find(

@@ -2957,7 +2957,7 @@ function OrderCard({
                   <ItemOptionChips item={item} className="mt-1" />
                 </div>
                 <span className="shrink-0 text-sm font-semibold text-slate-500 tabular-nums">
-                  {money(item.totalPrice)}
+                  {item.complimentary ? "İkram" : money(item.totalPrice)}
                 </span>
               </li>
             ))}
@@ -3057,7 +3057,7 @@ function ReceiptSheet({
                   )}
                 </span>
                 <span className="shrink-0 tabular-nums">
-                  {formatCurrency(item.totalPrice)}
+                  {item.complimentary ? "İkram" : formatCurrency(item.totalPrice)}
                 </span>
               </li>
             ))}

@@ -101,6 +101,7 @@ interface PlatformItem {
   qty: number;
   name: string;
   total: number;
+  free?: boolean; // ikram — fiyat yerine "İKRAM" basılır
   contents?: string; // menünün içeriği — ürün adının altında küçük yazı
   details: string[];
   removed: string[];
@@ -158,7 +159,7 @@ function buildOrderReceipt(d: OrderReceipt, footer: ReceiptLine[] = []): Receipt
   out.push({ k: "hr", solid: true });
   d.items.forEach((it, i) => {
     if (i) out.push({ k: "hr" });
-    out.push(R(`${it.qty} x ${it.name}`, price(it.total), MD, true));
+    out.push(R(`${it.qty} x ${it.name}`, it.free ? "İKRAM" : price(it.total), MD, true));
     if (it.contents) out.push(T(it.contents, SM));
     // Seçimler kalın (ince yazı termal yazıcıda silik çıkıyordu) ve her biri
     // ayrı satırda: menülerde virgüllü tek satır okunmuyordu.
@@ -448,6 +449,7 @@ export function buildPanelReceipt(
         qty: it.quantity ?? 1,
         name: `${it.product?.name ?? "Ürün"}${portion ? ` ${portion}` : ""}`,
         total: it.totalPrice ?? 0,
+        free: it.complimentary || undefined,
         details: (it.options ?? []).map((opt) => {
           const extra = it.optionExtras?.find((e) => e.label === opt)?.price;
           return `${opt.toLocaleUpperCase("tr")}${extra ? ` (+${extra})` : ""}`;

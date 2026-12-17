@@ -50,7 +50,11 @@ const OrderItemsCard = memo(function OrderItemsCard({
                     {item.quantity} × {formatCurrency(unitPrice)}
                   </span>
                   <span className="whitespace-nowrap font-bold text-right sm:w-20">
-                    {formatCurrency(item.totalPrice)}
+                    {item.complimentary ? (
+                      <span className="text-emerald-600">İkram</span>
+                    ) : (
+                      formatCurrency(item.totalPrice)
+                    )}
                   </span>
                 </div>
               </div>

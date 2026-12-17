@@ -439,7 +439,7 @@ const ThermalReceipt = React.forwardRef<HTMLDivElement, ThermalReceiptProps>(
                       fontWeight: 700,
                     }}
                   >
-                    {formatCurrency(item.totalPrice)}
+                    {item.complimentary ? "İKRAM" : formatCurrency(item.totalPrice)}
                   </span>
                 </div>
 

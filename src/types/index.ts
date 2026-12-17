@@ -75,6 +75,9 @@ export interface OrderItem {
   options?: string[]; // hızlı seçimler: "Soğansız", "Acısız"… (kategori seçenekleri)
   optionExtras?: OrderItemExtra[]; // seçilenlerden ücretli olanlar — birim fiyata eklenir
   note?: string; // satıra özel serbest not
+  // İkram: müşteriye ücretsiz verilen satır (ör. 10 lahmacuna 1 lt kola).
+  // Satır tutarı 0; fişte ve listede fiyat yerine "İKRAM" yazar.
+  complimentary?: boolean;
   totalPrice: number;
   // Sepet satırının kimliği. Aynı ürün+porsiyon birden çok satırda olabilir
   // (biri soğansız, biri normal). DB'ye yazılmaz; okurken yeniden üretilir.

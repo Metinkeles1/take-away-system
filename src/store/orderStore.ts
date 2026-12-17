@@ -16,6 +16,7 @@ import {
 import {
   orderItemKey,
   orderItemUnitPrice,
+  orderItemLineTotal,
   isPlainItem,
   newLineId,
 } from "@/lib/orders/items";
@@ -118,6 +119,8 @@ interface OrderStore {
   // Satırdan 1 adedi ayrı satıra alır (biri soğansız olacaksa); yeni satırın
   // anahtarını döner. Adet 1 ise null.
   splitItem: (itemKey: string) => string | null;
+  // Satırı ikram yap / ikramdan çıkar (tutar 0 ↔ normal fiyat).
+  toggleComplimentary: (itemKey: string) => void;
   setCustomer: (customer: Partial<CustomerInfo>) => void;
   setUpdateSavedAddress: (value: boolean) => void;
   setPayment: (payment: Partial<PaymentInfo>) => void;
@@ -244,8 +247,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
         items: state.draft.items.map((i) => {
           const key = orderItemKey(i);
           if (key !== itemKey) return i;
-          const unitPrice = orderItemUnitPrice(i);
-          return { ...i, quantity, totalPrice: quantity * unitPrice };
+          return { ...i, quantity, totalPrice: orderItemLineTotal({ ...i, quantity }) };
         }),
       },
     }));
@@ -272,7 +274,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
         items: state.draft.items.map((i) => {
           if (orderItemKey(i) !== itemKey) return i;
           const next = { ...i, ...toggleOption(i, option, group) };
-          return { ...next, totalPrice: next.quantity * orderItemUnitPrice(next) };
+          return { ...next, totalPrice: orderItemLineTotal(next) };
         }),
       },
     }));
@@ -284,10 +286,13 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
     const idx = items.findIndex((i) => orderItemKey(i) === itemKey);
     const line = items[idx];
     if (!line || line.quantity < 2) return null;
-    const unitPrice = orderItemUnitPrice(line);
     const lineId = newLineId();
     const next: OrderItem[] = [...items];
-    next[idx] = { ...line, quantity: line.quantity - 1, totalPrice: (line.quantity - 1) * unitPrice };
+    next[idx] = {
+      ...line,
+      quantity: line.quantity - 1,
+      totalPrice: orderItemLineTotal({ ...line, quantity: line.quantity - 1 }),
+    };
     // Ayrılan satır seçimsiz başlar — ek ücretsiz taban fiyatla
     next.splice(idx + 1, 0, {
       product: line.product,
@@ -298,6 +303,20 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
     });
     set((state) => ({ draft: { ...state.draft, items: next } }));
     return lineId;
+  },
+
+  // ── İkram aç/kapat ─────────────────────────────────────────────────────
+  toggleComplimentary: (itemKey) => {
+    set((state) => ({
+      draft: {
+        ...state.draft,
+        items: state.draft.items.map((i) => {
+          if (orderItemKey(i) !== itemKey) return i;
+          const next = { ...i, complimentary: i.complimentary ? undefined : true };
+          return { ...next, totalPrice: orderItemLineTotal(next) };
+        }),
+      },
+    }));
   },
 
   // ── Kayıtlı adres güncellensin mi (yeni adres yerine) ─────────────────

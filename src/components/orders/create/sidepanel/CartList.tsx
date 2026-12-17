@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { ProductImage } from "@/components/products/ProductImage";
 import { productImage, fallbackProductUrl } from "@/lib/images";
 import { cn, formatCurrency } from "@/lib/utils";
-import { ShoppingCart, Plus, Minus, Trash2, SlidersHorizontal, Split } from "lucide-react";
+import { ShoppingCart, Plus, Minus, Trash2, SlidersHorizontal, Split, Gift } from "lucide-react";
 import { type OrderDraft } from "@/types";
 import { useMenuStore } from "@/store/menuStore";
 import { useOrderStore } from "@/store/orderStore";
@@ -53,7 +53,7 @@ export function CartList({ items, onIncrement, onDecrement, onRemove }: CartList
             const key = orderItemKey(item);
             const unitPrice = orderItemUnitPrice(item);
             const isOpen = openKey === key;
-            const hasExtras = Boolean(item.options?.length || item.note);
+            const hasExtras = Boolean(item.options?.length || item.note || item.complimentary);
             return (
               <li
                 key={key}
@@ -101,10 +101,19 @@ export function CartList({ items, onIncrement, onDecrement, onRemove }: CartList
                       {item.portion && <PortionBadge portion={item.portion} />}
                       <p className="text-[11px] text-muted-foreground tabular-nums truncate">
                         {/* Adet 1 iken birim fiyat = tutar; dar panelde yer kaplamasın */}
-                        {item.quantity > 1 && `${item.quantity} × ${formatCurrency(unitPrice)} `}
-                        <span className="font-semibold text-foreground">
-                          {formatCurrency(item.totalPrice)}
-                        </span>
+                        {item.complimentary ? (
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600">
+                            <Gift className="h-3 w-3" />
+                            İkram
+                          </span>
+                        ) : (
+                          <>
+                            {item.quantity > 1 && `${item.quantity} × ${formatCurrency(unitPrice)} `}
+                            <span className="font-semibold text-foreground">
+                              {formatCurrency(item.totalPrice)}
+                            </span>
+                          </>
+                        )}
                       </p>
                     </div>
                     {!isOpen && <ItemOptionChips item={item} className="mt-1" />}
@@ -172,6 +181,7 @@ function ItemRequestPanel({
   const toggleItemOption = useOrderStore((s) => s.toggleItemOption);
   const updateItemNote = useOrderStore((s) => s.updateItemNote);
   const splitItem = useOrderStore((s) => s.splitItem);
+  const toggleComplimentary = useOrderStore((s) => s.toggleComplimentary);
   const categoryOptions = useMenuStore((s) => s.categoryOptions);
   // Gizli seçenekler güncel üründen okunur (sipariş kaydındaki kopyada yok)
   const liveProduct = useMenuStore((s) => s.items.find((m) => m.id === item.product.id));
@@ -209,6 +219,26 @@ function ItemRequestPanel({
           1 tanesini ayır — sadece birine istek ekle
         </button>
       )}
+      {/* İkram: satır ücretsiz olur. Birden çok adetten sadece biri ikramsa
+          önce "1 tanesini ayır", sonra ayrılan satırı ikram yap. */}
+      <button
+        type="button"
+        aria-pressed={Boolean(item.complimentary)}
+        onClick={() => toggleComplimentary(itemKey)}
+        className={cn(
+          "flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium ring-1 transition-colors cursor-pointer",
+          item.complimentary
+            ? "bg-emerald-600 text-white ring-emerald-600"
+            : "text-emerald-700 ring-emerald-600/40 hover:bg-emerald-50",
+        )}
+      >
+        <Gift className="h-3.5 w-3.5" />
+        {item.complimentary
+          ? "İkram — ücret alınmıyor (geri almak için dokun)"
+          : item.quantity > 1
+            ? `İkram yap (${item.quantity} adedin hepsi ücretsiz)`
+            : "İkram yap (ücretsiz)"}
+      </button>
       {/* Gruplar arka arkaya akar; tek seçimli grubun çipleri birbirine
           yapışık durur ki "biri seçilince diğeri kalkar" belli olsun. */}
       {groups.length > 0 && (

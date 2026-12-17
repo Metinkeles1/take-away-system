@@ -46,6 +46,7 @@ const OrderItemSchema = new Schema(
       default: undefined,
     },
     note: String,
+    complimentary: { type: Boolean, default: undefined }, // ikram — satır tutarı 0
     totalPrice: { type: Number, required: true },
   },
   { _id: false },
@@ -214,6 +215,7 @@ if (
   (!cachedOrder.schema.path("items.portion") ||
     !cachedOrder.schema.path("items.options") ||
     !cachedOrder.schema.path("items.optionExtras") ||
+    !cachedOrder.schema.path("items.complimentary") ||
     !cachedOrder.schema.path("discount") ||
     !cachedOrder.schema.path("payment.split"))
 ) {
