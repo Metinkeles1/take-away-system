@@ -117,7 +117,6 @@ const OrderDetailHeader = memo(function OrderDetailHeader({
     setMarking(true);
     try {
       await onToggleOpen(true);
-      toast.success("Açık hesaba alındı");
     } finally {
       setMarking(false);
     }

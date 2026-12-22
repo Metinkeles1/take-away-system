@@ -4,6 +4,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { type CustomerAddress, type SavedCustomer } from "@/types";
 import { cn, formatPhone, phoneKey } from "@/lib/utils";
 import { findMatchingAddress, pickDefaultAddress } from "@/lib/customers/addresses";
+import { matchRanges, matchScore, searchWords } from "@/lib/customers/addressSearch";
 import { Phone, MapPin, Building2, BookUser } from "lucide-react";
 import { SectionTitle } from "./SectionTitle";
 import { User } from "lucide-react";
@@ -47,40 +48,14 @@ function realName(c: SavedCustomer): string | null {
   return /^[\d\s()+-]+$/.test(c.name) ? null : c.name;
 }
 
-// ─── Arama normalizasyonu ──────────────────────────────────────────────────
-// Operatör "sehit" yazar, kayıtta "Şehit" vardır; "atatürk 12" yazar, kayıtta
-// "Atatürk Cad. No:12" vardır. Harf harf eşleştirme bunları kaçırıyordu. Artık:
-// küçük harf + Türkçe karakter sadeleştirme + noktalama → boşluk, ve sorgudaki
-// HER kelime metinde (sırası fark etmeksizin) geçiyorsa eşleşir.
-// Karakter karakter eşleme (uzunluk korunur) → vurgulama indeksleri metne oturur.
-const FOLD: Record<string, string> = {
-  ş: "s", ı: "i", ğ: "g", ü: "u", ö: "o", ç: "c", â: "a", î: "i", û: "u",
-};
-function foldText(text: string): string {
-  let out = "";
-  for (const ch of text) {
-    const lower = ch.toLocaleLowerCase("tr-TR");
-    // "İ".toLocaleLowerCase → "i" (tek karakter); güvenlik için ilk karakteri al.
-    const c = lower.length === 1 ? lower : lower.charAt(0);
-    out += FOLD[c] ?? (/[\p{L}\p{N}]/u.test(c) ? c : " ");
-  }
-  return out;
-}
-function queryTokens(query: string): string[] {
-  return foldText(query).split(/\s+/).filter(Boolean);
-}
-function matchesFolded(folded: string, tokens: string[]): boolean {
-  return tokens.length > 0 && tokens.every((t) => folded.includes(t));
-}
-
 // Müşteri listesinin sadeleştirilmiş hali — liste değişince bir kez hesaplanır.
 // Eskiden her tuşta tüm müşterilerin tüm adresleri karakter karakter yeniden
 // sadeleştiriliyordu; kalabalık listede yazarken gecikme yapıyordu.
 interface SearchEntry {
   customer: SavedCustomer;
   phoneDigits: string;
-  foldedName: string | null;
-  foldedAddrs: { addr: CustomerAddress; folded: string }[];
+  nameWords: string[];
+  addrs: { addr: CustomerAddress; words: string[] }[];
 }
 function buildSearchIndex(customers: SavedCustomer[]): SearchEntry[] {
   return customers.map((c) => {
@@ -88,10 +63,10 @@ function buildSearchIndex(customers: SavedCustomer[]): SearchEntry[] {
     return {
       customer: c,
       phoneDigits: c.phone.replace(/\D/g, ""),
-      foldedName: name ? foldText(name) : null,
-      foldedAddrs: c.addresses.map((a) => ({
+      nameWords: searchWords(name ?? ""),
+      addrs: c.addresses.map((a) => ({
         addr: a,
-        folded: foldText(`${a.address} ${a.addressDetail ?? ""} ${name ?? ""}`),
+        words: searchWords(`${a.address} ${a.addressDetail ?? ""} ${name ?? ""}`),
       })),
     };
   });
@@ -124,20 +99,10 @@ function renderRanges(text: string, ranges: [number, number][]): React.ReactNode
   return <>{parts}</>;
 }
 
-// Metin araması vurgusu: sorgudaki her kelimenin (2+ harf) metindeki tüm geçişleri.
-function highlightMatch(text: string, query: string): React.ReactNode {
-  const tokens = queryTokens(query).filter((t) => t.length >= 2);
-  if (tokens.length === 0) return text;
-  const folded = foldText(text);
-  const ranges: [number, number][] = [];
-  for (const t of tokens) {
-    let i = folded.indexOf(t);
-    while (i !== -1) {
-      ranges.push([i, i + t.length]);
-      i = folded.indexOf(t, i + t.length);
-    }
-  }
-  return renderRanges(text, ranges);
+// Metin araması vurgusu — aramayla aynı kural ("sk" yazınca "Sokak" da sarılır).
+function highlightMatch(raw: string, query: string): React.ReactNode {
+  const text = raw.normalize("NFC");
+  return renderRanges(text, matchRanges(text, searchWords(query)));
 }
 
 // Numara araması vurgusu: "7591" → "(536) 583 75 91" içindeki "75 91". Rakamlar
@@ -164,7 +129,11 @@ function highlightDigits(text: string, digits: string): React.ReactNode {
 interface SuggestionGroup {
   customer: SavedCustomer;
   addresses: CustomerAddress[];
+  score: number; // sorguya uyum — yüksek olan üstte
 }
+
+// Liste kaydırılır; aranan adres sipariş sayısı az diye dışarıda kalmasın.
+const MAX_CUSTOMERS = 30;
 
 // Listede her satır tek bir adres (müşteri bilgisi satırın altında küçük yazı).
 // Ayrı "yeni adres" satırı yok: seçilen adres düzenlenirse sipariş tamamlanınca
@@ -183,12 +152,13 @@ function sortAddresses(customer: SavedCustomer, addrs: CustomerAddress[]): Custo
 function sortGroups(groups: SuggestionGroup[]): SuggestionGroup[] {
   return [...groups]
     .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
       if (b.customer.orderCount !== a.customer.orderCount) {
         return b.customer.orderCount - a.customer.orderCount;
       }
       return +new Date(b.customer.updatedAt) - +new Date(a.customer.updatedAt);
     })
-    .slice(0, 8);
+    .slice(0, MAX_CUSTOMERS);
 }
 
 interface CustomerSearchProps {
@@ -259,23 +229,35 @@ export function CustomerSearch({
         matched.map(({ customer: c }) => ({
           customer: c,
           addresses: sortAddresses(c, c.addresses),
+          score: 0,
         })),
       );
     }
     if (activeField === "address" && addressQuery.length >= 2) {
-      const tokens = queryTokens(addressQuery);
+      const query = searchWords(addressQuery);
       const matched: SuggestionGroup[] = [];
       for (const e of searchIndex) {
         const c = e.customer;
-        const nameMatches = !!e.foldedName && matchesFolded(e.foldedName, tokens);
         // Adres + daire/kat + isim birlikte aranır: "atatürk 12 ahmet" de bulur.
-        const matchingAddrs = e.foldedAddrs
-          .filter((f) => matchesFolded(f.folded, tokens))
-          .map((f) => f.addr);
-        if (matchingAddrs.length > 0) {
-          matched.push({ customer: c, addresses: sortAddresses(c, matchingAddrs) });
-        } else if (nameMatches) {
-          matched.push({ customer: c, addresses: sortAddresses(c, c.addresses) });
+        const hits = new Map<CustomerAddress, number>();
+        for (const f of e.addrs) {
+          const score = matchScore(f.words, query);
+          if (score > 0) hits.set(f.addr, score);
+        }
+        if (hits.size > 0) {
+          matched.push({
+            customer: c,
+            // sort kararlı: aynı puanda varsayılan/son kullanılan önde kalır.
+            addresses: sortAddresses(c, [...hits.keys()]).sort(
+              (a, b) => (hits.get(b) ?? 0) - (hits.get(a) ?? 0),
+            ),
+            score: Math.max(...hits.values()),
+          });
+        } else {
+          const score = matchScore(e.nameWords, query);
+          if (score > 0) {
+            matched.push({ customer: c, addresses: sortAddresses(c, c.addresses), score });
+          }
         }
       }
       return sortGroups(matched);

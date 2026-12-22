@@ -2,6 +2,7 @@
 
 import { useRef, useCallback, useEffect, useState } from "react";
 import { useOrderStore } from "@/store/orderStore";
+import { useRouter } from "next/navigation";
 import { useReactToPrint } from "react-to-print";
 import { getCustomerOpenAccounts } from "@/actions/orders";
 import type {
@@ -107,45 +108,64 @@ export default function OrderDetailClient({ initialOrder }: Props) {
     [handlePrint, order.id],
   );
 
+  // Yazım kaydolduysa mesaj ver (hata uyarısını store gösterir). Eski sipariş
+  // listede yoksa ekran sunucudan gelen veriyi gösterir → onu tazele.
+  const router = useRouter();
+  const inList = orders.some((o) => o.id === order.id);
+  const confirmSaved = useCallback(
+    async (write: Promise<boolean>, message: string): Promise<boolean> => {
+      const saved = await write;
+      if (saved) {
+        toast.success(message);
+        if (!inList) router.refresh();
+      }
+      return saved;
+    },
+    [inList, router],
+  );
+
   const handleStatusChange = useCallback(
     (status: OrderStatus) => {
-      updateOrderStatus(order.id, status);
-      toast.success("Durum güncellendi");
+      void confirmSaved(updateOrderStatus(order.id, status), "Durum güncellendi");
     },
-    [order.id, updateOrderStatus]
+    [order.id, updateOrderStatus, confirmSaved]
   );
 
   const handlePaymentUpdate = useCallback(
-    async (newPayment: {
+    (newPayment: {
       method: PaymentMethod;
       mealCardBrand?: MealCardBrand;
       ibanName?: string;
       ibanNumber?: string;
-    }) => {
-      await updateOrderPayment(order.id, newPayment);
-    },
-    [order.id, updateOrderPayment]
+    }) => confirmSaved(updateOrderPayment(order.id, newPayment), "Ödeme yöntemi güncellendi"),
+    [order.id, updateOrderPayment, confirmSaved]
   );
 
   const handleCollect = useCallback(
     async (payment: PaymentInfo, amount: number, note?: string) => {
-      await collectOpenAccount(order.id, payment, amount, note);
+      await confirmSaved(collectOpenAccount(order.id, payment, amount, note), "Tahsil edildi");
     },
-    [order.id, collectOpenAccount]
+    [order.id, collectOpenAccount, confirmSaved]
   );
 
   const handleToggleOpen = useCallback(
     async (open: boolean) => {
-      await setOrderOpenAccount(order.id, open);
+      await confirmSaved(
+        setOrderOpenAccount(order.id, open),
+        open ? "Açık hesaba alındı" : "Açık hesaptan çıkarıldı",
+      );
     },
-    [order.id, setOrderOpenAccount]
+    [order.id, setOrderOpenAccount, confirmSaved]
   );
 
   const handleCourierChange = useCallback(
     (courier: string | null) => {
-      void setOrderCourier(order.id, courier);
+      void confirmSaved(
+        setOrderCourier(order.id, courier),
+        courier ? `${courier} atandı` : "Kurye ataması kaldırıldı",
+      );
     },
-    [order.id, setOrderCourier]
+    [order.id, setOrderCourier, confirmSaved]
   );
 
   return (

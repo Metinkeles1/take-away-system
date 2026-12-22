@@ -23,7 +23,7 @@ interface Props {
     mealCardBrand?: MealCardBrand;
     ibanName?: string;
     ibanNumber?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCollect: (payment: PaymentInfo, amount: number, note?: string) => Promise<void>;
   onToggleOpen: (open: boolean) => Promise<void>;
   onCourierChange: (courier: string | null) => void;

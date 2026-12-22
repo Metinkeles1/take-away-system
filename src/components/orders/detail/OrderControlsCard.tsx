@@ -30,7 +30,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn, formatCurrency } from "@/lib/utils";
-import { toast } from "sonner";
 import type {
   Order,
   OrderStatus,
@@ -115,7 +114,7 @@ interface Props {
     mealCardBrand?: MealCardBrand;
     ibanName?: string;
     ibanNumber?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }
 
 // Sipariş yönetim şeridi: Durum + Kurye + Ödeme tek kompakt kartta (3 sütun).
@@ -147,7 +146,6 @@ const OrderControlsCard = memo(function OrderControlsCard({
   const handleStatus = useCallback(
     (val: string) => {
       onStatusChange(val as OrderStatus);
-      toast.success("Durum güncellendi");
     },
     [onStatusChange],
   );
@@ -161,7 +159,6 @@ const OrderControlsCard = memo(function OrderControlsCard({
     (val: string) => {
       const next = val === UNASSIGNED ? null : val;
       onCourierChange(next);
-      toast.success(next ? `${next} atandı` : "Kurye ataması kaldırıldı");
     },
     [onCourierChange],
   );
@@ -178,14 +175,14 @@ const OrderControlsCard = memo(function OrderControlsCard({
   const savePay = async () => {
     setSavingPay(true);
     try {
-      await onPaymentUpdate({
+      const saved = await onPaymentUpdate({
         method: editMethod,
         mealCardBrand: editMethod === "meal_card" ? editBrand : undefined,
         ibanName: editMethod === "iban" ? DEFAULT_IBAN_NAME : undefined,
         ibanNumber: editMethod === "iban" ? DEFAULT_IBAN_NUMBER : undefined,
       });
-      setPayOpen(false);
-      toast.success("Ödeme yöntemi güncellendi");
+      // Kaydedilemediyse seçim açık kalsın, tekrar denensin.
+      if (saved) setPayOpen(false);
     } finally {
       setSavingPay(false);
     }

@@ -108,19 +108,21 @@ export function useOrderSubmit(): UseOrderSubmitResult {
     try {
       const result = await saveEdit();
       if (!result.ok) {
-        toast.error(result.error ?? "Güncelleme başarısız");
+        toast.error("Değişiklikler kaydedilemedi", {
+          description: `${result.error ?? "Beklenmeyen hata"}. Yaptığınız değişiklikler ekranda duruyor.`,
+          duration: 10_000,
+        });
         setIsSubmitting(false);
         return;
       }
       toast.success("Sipariş güncellendi");
-      // Detaya yönlendirmeyi server action (redirect, replace) yapıyor;
-      // burada router.replace/refresh çağırma, onunla yarışıp ekranı
-      // düzenlemede bırakıyor. Draft'ı OrderEditor unmount'ta temizler.
+      // Draft'ı OrderEditor unmount'ta temizler.
+      router.replace(`/orders/${editingOrderId}`);
     } catch {
       toast.error("Güncelleme sırasında bir hata oluştu.");
       setIsSubmitting(false);
     }
-  }, [editingOrderId, isSubmitting, saveEdit]);
+  }, [editingOrderId, isSubmitting, router, saveEdit]);
 
   const onCancel = useCallback(() => {
     const id = editingOrderId;

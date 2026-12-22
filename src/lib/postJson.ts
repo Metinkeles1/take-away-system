@@ -1,6 +1,8 @@
 export interface PostResult {
   ok: boolean;
   error?: string;
+  /** Sunucu isteği reddetti (4xx): aynısını tekrar göndermek sonucu değiştirmez. */
+  rejected?: boolean;
 }
 
 // Zaman aşımlı JSON POST. Hata fırlatmaz: kopan/asılı kalan bağlantı da
@@ -23,7 +25,11 @@ export async function postJson<T extends PostResult>(
     });
     const data = (await res.json().catch(() => null)) as T | null;
     if (res.ok && data?.ok) return data;
-    return { ok: false, error: data?.error ?? "Sunucu yanıt vermedi" };
+    return {
+      ok: false,
+      error: data?.error ?? "Sunucu yanıt vermedi",
+      rejected: res.status >= 400 && res.status < 500,
+    };
   } catch {
     return { ok: false, error: "İnternet bağlantısı kurulamadı" };
   } finally {

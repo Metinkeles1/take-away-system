@@ -38,7 +38,7 @@ function fold(s: string): string {
 const MAHALLE_WORDS = new Set(["mh", "mah", "mahalle", "mahallesi"]);
 
 // Kısaltma → sokak tipinin kanonik adı.
-const STREET_TYPES: Record<string, string> = {
+export const STREET_TYPES: Record<string, string> = {
   sk: "sokak",
   sok: "sokak",
   sokak: "sokak",

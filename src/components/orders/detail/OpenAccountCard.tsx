@@ -5,7 +5,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, Clock } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
-import { toast } from "sonner";
 import type { Order, PaymentInfo } from "@/types";
 import { CollectPaymentDialog } from "@/components/orders/CollectPaymentDialog";
 
@@ -34,16 +33,10 @@ const OpenAccountCard = memo(function OpenAccountCard({
   const paid = order.paidAmount ?? 0;
   const remaining = Math.max(0, order.total - paid);
 
-  const handleCollect = async (payment: PaymentInfo, amount: number, note?: string) => {
-    await onCollect(payment, amount, note);
-    toast.success("Tahsil edildi");
-  };
-
   const handleRevert = async () => {
     setBusy(true);
     try {
       await onToggleOpen(false);
-      toast.success("Açık hesaptan çıkarıldı");
     } finally {
       setBusy(false);
     }
@@ -120,7 +113,7 @@ const OpenAccountCard = memo(function OpenAccountCard({
         order={order}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        onCollect={handleCollect}
+        onCollect={onCollect}
       />
     </>
   );

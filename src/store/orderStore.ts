@@ -30,8 +30,6 @@ import {
   getOrders,
   type OrdersPeriod,
 } from "@/actions/orders";
-import { isRedirectError } from "next/dist/client/components/redirect-error";
-import { updateOrderDetails } from "@/actions/orderEdit";
 import { setOrderCourier as dbSetOrderCourier } from "@/actions/courier";
 import { getSavedCustomers } from "@/actions/customers";
 import { buildOrderFromDraft, calcSubtotal } from "@/lib/orders/factory";
@@ -90,8 +88,22 @@ function clearLoadRetry() {
 // kayıtlı olabilecek en eski hal; taslak ondan farklıysa kayıt güncellenir.
 // changed: bir kez farklı içerik gönderildiyse artık hep güncelleme istenir.
 let unsavedOrder: { id: string; orderNumber: number; sent: string; changed: boolean } | null = null;
-const CREATE_RETRY_DELAYS_MS = [1_000, 3_000];
-const CREATE_RETRY_TOAST_ID = "order-create-retry";
+
+// Sipariş yazımı: bağlantı koparsa iki kez daha dener (istekler tekrara dayanıklı).
+const SAVE_RETRY_DELAYS_MS = [1_000, 3_000];
+const SAVE_RETRY_TOAST_ID = "order-save-retry";
+
+async function postWithRetry<T extends PostResult>(url: string, body: unknown): Promise<T | PostResult> {
+  let result = await postJson<T>(url, body);
+  for (const delay of SAVE_RETRY_DELAYS_MS) {
+    if (result.ok || result.rejected) break;
+    toast.loading("Bağlantı sorunu, sipariş tekrar gönderiliyor…", { id: SAVE_RETRY_TOAST_ID });
+    await wait(delay);
+    result = await postJson<T>(url, body);
+  }
+  toast.dismiss(SAVE_RETRY_TOAST_ID);
+  return result;
+}
 
 // ─── Store State ──────────────────────────────────────────────────────────────
 interface OrderStore {
@@ -163,16 +175,18 @@ interface OrderStore {
   // period: verilirse seçili dönem değişir; verilmezse mevcut dönem kullanılır.
   loadOrders: (opts?: { silent?: boolean; period?: OrdersPeriod }) => Promise<void>;
   loadSavedCustomers: () => Promise<void>;
-  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
-  updateOrderPayment: (orderId: string, payment: PaymentInfo) => Promise<void>;
+  // Aşağıdaki yazımlar: true = kaydedildi. false ise ekran eski haline dönmüş ve
+  // hata uyarısı gösterilmiştir; çağıran yalnız true'da başarı mesajı verir.
+  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>;
+  updateOrderPayment: (orderId: string, payment: PaymentInfo) => Promise<boolean>;
   collectOpenAccount: (
     orderId: string,
     payment: PaymentInfo,
     amount?: number,
     note?: string,
-  ) => Promise<void>;
-  setOrderOpenAccount: (orderId: string, open: boolean) => Promise<void>;
-  setOrderCourier: (orderId: string, courier: string | null) => Promise<void>;
+  ) => Promise<boolean>;
+  setOrderOpenAccount: (orderId: string, open: boolean) => Promise<boolean>;
+  setOrderCourier: (orderId: string, courier: string | null) => Promise<boolean>;
   getOrderById: (orderId: string) => Order | undefined;
 }
 
@@ -219,6 +233,30 @@ function addLine(
       },
     };
   });
+}
+
+// ─── Tek siparişte anında güncelleme ─────────────────────────────────────────
+// Ekranı hemen değiştirir, sunucuya yazar; yazılamazsa geri alır ve uyarır.
+async function writeOrder(
+  orderId: string,
+  patch: (o: Order) => Order,
+  write: () => Promise<{ ok: boolean; error?: string }>,
+): Promise<boolean> {
+  const { getState, setState } = useOrderStore;
+  const prev = getState().orders.find((o) => o.id === orderId);
+  const next = prev && { ...patch(prev), updatedAt: new Date() };
+  if (next) setState((s) => ({ orders: s.orders.map((o) => (o === prev ? next : o)) }));
+
+  const res = await write().catch(() => ({
+    ok: false,
+    error: "Bağlantı koptu; tekrar denemeden önce siparişin güncel halini kontrol edin",
+  }));
+  if (res?.ok) return true;
+
+  if (next) setState((s) => ({ orders: s.orders.map((o) => (o === next ? prev : o)) }));
+  toast.error("Kaydedilemedi", { description: res?.error, duration: 8_000 });
+  void getState().loadOrders({ silent: true });
+  return false;
 }
 
 // ─── Store ────────────────────────────────────────────────────────────────────
@@ -435,16 +473,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
     type CreateResult = PostResult & { geo?: CustomerInfo["geo"] };
     const body = { order, updateSavedAddress: draft.updateSavedAddress, replaceExisting };
-    let result: CreateResult = await postJson<CreateResult>("/api/orders/create", body);
-    for (const delay of CREATE_RETRY_DELAYS_MS) {
-      if (result.ok) break;
-      toast.loading("Bağlantı sorunu, sipariş tekrar gönderiliyor…", {
-        id: CREATE_RETRY_TOAST_ID,
-      });
-      await wait(delay);
-      result = await postJson<CreateResult>("/api/orders/create", body);
-    }
-    toast.dismiss(CREATE_RETRY_TOAST_ID);
+    const result: CreateResult = await postWithRetry<CreateResult>("/api/orders/create", body);
     if (!result.ok) throw new Error(result.error ?? "Sipariş kaydedilemedi");
     unsavedOrder = null;
     // Kayıtlı adres pini varsa sipariş ilk anda pinli görünsün
@@ -501,21 +530,16 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
     const paymentChanged = !samePayment(draft.payment, editingPayment);
 
-    // Başarılıysa action detay sayfasına redirect eder; istemcide bu, promise'in
-    // redirect hatasıyla reddedilmesi demek (yönlendirmeyi Next kendisi yapar).
-    try {
-      const result = await updateOrderDetails(editingOrderId, {
-        items: draft.items,
-        customer: draft.customer as CustomerInfo,
-        notes: draft.notes,
-        discount: draft.discount ?? null,
-        payment: paymentChanged ? draft.payment : undefined,
-        updateSavedAddress: draft.updateSavedAddress,
-      });
-      return { ok: false, error: result.error };
-    } catch (e) {
-      if (!isRedirectError(e)) throw e;
-    }
+    const result = await postWithRetry<PostResult>("/api/orders/edit", {
+      id: editingOrderId,
+      items: draft.items,
+      customer: draft.customer,
+      notes: draft.notes,
+      discount: draft.discount ?? null,
+      payment: paymentChanged ? draft.payment : undefined,
+      updateSavedAddress: draft.updateSavedAddress,
+    });
+    if (!result.ok) return { ok: false, error: result.error };
 
     // Optimistic: lokal listede de güncelle
     const subtotal = calcSubtotal(draft.items);
@@ -642,44 +666,45 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
   // ── Sipariş durumu güncelle ──────────────────────────────────────────
   updateOrderStatus: async (orderId, status) => {
-    // Optimistic update + "teyit bekliyor" işareti (refetch ezmesin).
-    set((state) => ({
-      orders: state.orders.map((o) =>
-        o.id === orderId ? { ...o, status, updatedAt: new Date() } : o,
-      ),
-      pendingStatus: { ...state.pendingStatus, [orderId]: status },
-    }));
-    const res = await dbUpdateStatus(orderId, status);
-    if (!res?.ok) {
-      // Yazma başarısız: işareti kaldır ve gerçek durumu DB'den çek.
+    // "Teyit bekliyor" işareti: araya giren liste yenilemesi ekranı ezmesin.
+    set((state) => ({ pendingStatus: { ...state.pendingStatus, [orderId]: status } }));
+    return writeOrder(
+      orderId,
+      (o) => ({ ...o, status }),
+      async () => {
+        try {
+          const res = await dbUpdateStatus(orderId, status);
+          if (!res.ok) dropPending();
+          return res;
+        } catch (e) {
+          dropPending();
+          throw e;
+        }
+      },
+    );
+
+    // İşaret kalkmazsa yazılamayan durum ekranda kalıcı görünürdü.
+    function dropPending() {
       set((state) => {
+        if (state.pendingStatus[orderId] !== status) return {};
         const next = { ...state.pendingStatus };
         delete next[orderId];
         return { pendingStatus: next };
       });
-      await get().loadOrders();
     }
   },
 
   // ── Sipariş ödeme güncelle ──────────────────────────────────────────
-  updateOrderPayment: async (orderId, payment) => {
-    // Optimistic update
-    set((state) => ({
-      orders: state.orders.map((o) =>
-        o.id === orderId ? { ...o, payment, updatedAt: new Date() } : o,
-      ),
-    }));
-    const res = await dbUpdatePayment(orderId, payment);
-    if (!res?.ok) await get().loadOrders();
-  },
+  updateOrderPayment: (orderId, payment) =>
+    writeOrder(orderId, (o) => ({ ...o, payment }), () => dbUpdatePayment(orderId, payment)),
 
   // ── Açık hesabı tahsil et (kısmi olabilir) ─────────────────────────────
-  collectOpenAccount: async (orderId, payment, amount, note) => {
-    // Optimistic: tahsilatı payments'a ekle, paidAmount'u artır; toplam tutara
-    // ulaşıldıysa "paid" yap, aksi halde "open" kalsın (kalan = alacak).
-    set((state) => ({
-      orders: state.orders.map((o) => {
-        if (o.id !== orderId) return o;
+  // Tahsilat payments'a eklenir; toplam tutara ulaşınca "paid", aksi halde
+  // "open" kalır (kalan = alacak).
+  collectOpenAccount: (orderId, payment, amount, note) =>
+    writeOrder(
+      orderId,
+      (o) => {
         const already = o.paidAmount ?? 0;
         const remaining = Math.max(0, o.total - already);
         const pay = amount == null ? remaining : Math.min(Math.max(0, amount), remaining);
@@ -689,51 +714,38 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
           ...o,
           payments: [
             ...(o.payments ?? []),
-            { amount: pay, method: payment.method, mealCardBrand: payment.mealCardBrand, at: new Date(), note: note?.trim() || undefined },
+            {
+              amount: pay,
+              method: payment.method,
+              mealCardBrand: payment.mealCardBrand,
+              at: new Date(),
+              note: note?.trim() || undefined,
+            },
           ],
           paidAmount: newPaid,
-          ...(fullyPaid
-            ? { payment, paymentStatus: "paid" as const, paidAt: new Date() }
-            : {}),
-          updatedAt: new Date(),
+          ...(fullyPaid ? { payment, paymentStatus: "paid" as const, paidAt: new Date() } : {}),
         };
-      }),
-    }));
-    const res = await dbCollectOpenAccount(orderId, payment, amount, note);
-    if (!res?.ok) await get().loadOrders();
-  },
+      },
+      () => dbCollectOpenAccount(orderId, payment, amount, note),
+    ),
 
   // ── Açık hesaba al / çıkar ─────────────────────────────────────────────
-  setOrderOpenAccount: async (orderId, open) => {
+  setOrderOpenAccount: (orderId, open) => {
     const next = open ? "open" : "paid";
-    set((state) => ({
-      orders: state.orders.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              paymentStatus: next,
-              paidAt: open ? undefined : new Date(),
-              updatedAt: new Date(),
-            }
-          : o,
-      ),
-    }));
-    const res = await dbSetPaymentStatus(orderId, next);
-    if (!res?.ok) await get().loadOrders();
+    return writeOrder(
+      orderId,
+      (o) => ({ ...o, paymentStatus: next, paidAt: open ? undefined : new Date() }),
+      () => dbSetPaymentStatus(orderId, next),
+    );
   },
 
   // ── Kurye ata / değiştir / kaldır (admin) ──────────────────────────────
-  setOrderCourier: async (orderId, courier) => {
-    set((state) => ({
-      orders: state.orders.map((o) =>
-        o.id === orderId
-          ? { ...o, courier: courier ?? undefined, updatedAt: new Date() }
-          : o,
-      ),
-    }));
-    const res = await dbSetOrderCourier(orderId, courier);
-    if (!res?.ok) await get().loadOrders();
-  },
+  setOrderCourier: (orderId, courier) =>
+    writeOrder(
+      orderId,
+      (o) => ({ ...o, courier: courier ?? undefined }),
+      () => dbSetOrderCourier(orderId, courier),
+    ),
 
   // ── ID ile sipariş getir ───────────────────────────────────────────────
   getOrderById: (orderId) => {
