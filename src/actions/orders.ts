@@ -226,9 +226,12 @@ export async function getOrderById(id: string): Promise<Order | null> {
 // opts.updateSavedAddress: operatör seçtiği kayıtlı adresi düzeltip "Kayıtlı
 // adresi güncelle" dediyse — yeni adres eklenmez, o adres (order.customer.addressId)
 // güncellenir.
+// Aynı id ikinci kez gelirse (bağlantı koptu, istemci tekrar denedi) yeni kayıt
+// açılmaz. opts.replaceExisting: operatör iki deneme arasında sepeti değiştirdi →
+// ilk denemede kaydolmuş sipariş son haliyle güncellenir.
 export async function createOrder(
   order: Order,
-  opts?: { updateSavedAddress?: boolean },
+  opts?: { updateSavedAddress?: boolean; replaceExisting?: boolean },
 ): Promise<{ ok: boolean; error?: string; geo?: Order["customer"]["geo"] }> {
   try {
     await connectDB();
@@ -242,11 +245,16 @@ export async function createOrder(
       phone: toLocalPhone(order.customer.phone),
     };
 
+    const already = await OrderModel.exists({ id: order.id });
+    if (already && !opts?.replaceExisting) {
+      return { ok: true, geo: customerForDB.geo };
+    }
+
     // Adresi müşteri kaydına işle (yeni adresse eklenir, üzerine yazılmaz) ve
     // siparişi o adrese bağla. Başarısız olursa sipariş yine de kaydedilir.
     try {
       customerForDB.addressId = await recordCustomerAddress(customerForDB, {
-        countOrder: true,
+        countOrder: !already,
         updateAddressId: opts?.updateSavedAddress
           ? order.customer.addressId
           : undefined,
@@ -255,22 +263,42 @@ export async function createOrder(
       console.error("[createOrder] müşteri adresi kaydedilemedi", e);
     }
 
-    await OrderModel.create({
-      id: order.id,
-      orderNumber: order.orderNumber,
+    const content = {
       items: order.items,
       customer: customerForDB,
       payment: paymentForDB,
-      status: order.status ?? "pending",
       notes: order.notes,
       subtotal: order.subtotal,
-      discount: order.discount,
       deliveryFee: order.deliveryFee,
       total: order.total,
-      source: order.source ?? "manual",
-      externalRef: order.externalRef,
-      paymentStatus: order.paymentStatus ?? "paid",
-    });
+    };
+    if (already) {
+      await OrderModel.updateOne(
+        { id: order.id },
+        {
+          $set: { ...content, ...(order.discount ? { discount: order.discount } : {}) },
+          ...(order.discount ? {} : { $unset: { discount: 1 } }),
+        },
+      );
+    } else {
+      try {
+        await OrderModel.create({
+          id: order.id,
+          orderNumber: order.orderNumber,
+          ...content,
+          status: order.status ?? "pending",
+          discount: order.discount,
+          source: order.source ?? "manual",
+          externalRef: order.externalRef,
+          paymentStatus: order.paymentStatus ?? "paid",
+        });
+      } catch (e) {
+        // Önceki deneme az önce kaydetti (id benzersiz) → sipariş zaten var.
+        // Sepet değiştiyse hata dön: istemcinin sonraki denemesi son hali yazar.
+        if ((e as { code?: number }).code !== 11000 || opts?.replaceExisting) throw e;
+        if (!(await OrderModel.exists({ id: order.id }))) throw e;
+      }
+    }
 
     revalidatePath("/orders");
     await notifyOrdersChanged("order-created");

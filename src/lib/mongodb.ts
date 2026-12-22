@@ -39,6 +39,9 @@ export async function connectDB(): Promise<typeof mongoose> {
       // yeni örnekler birlikte çalışırken Atlas bağlantı sınırı aşılmasın.
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 8000,
+      // Uyuyan sunucusuz örnekte bağlantılar sessizce ölüyor; uzun süre boşta
+      // kalanı kullanma, yenisini aç (yoksa ilk istek ölü bağlantıda asılı kalır).
+      maxIdleTimeMS: 60_000,
     });
   }
 

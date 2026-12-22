@@ -50,7 +50,7 @@ import {
 } from "@/lib/orders/platform";
 import { getActiveCouriers, type Courier } from "@/actions/couriers";
 import { type ShopLocation, type ShopIban } from "@/actions/settings";
-import { setOrderPaymentMethod, setOrderPaymentSplit } from "@/actions/orders";
+import { postJson, wait, type PostResult } from "@/lib/postJson";
 import { SplitPaymentSheet } from "@/components/kurye/SplitPaymentSheet";
 import {
   CollectionTaskSheet,
@@ -282,6 +282,15 @@ function singleStopMapsUrl(o: Order): string {
   }
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress(o))}`;
 }
+
+type PayChoice = { method: PaymentMethod; mealCardBrand?: MealCardBrand };
+
+const PAY_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
+
+const withPayment = (o: Order, p: PayChoice): Order => ({
+  ...o,
+  payment: { ...o.payment, method: p.method, mealCardBrand: p.mealCardBrand, split: undefined },
+});
 
 // Bölünmüş ödeme etiketi: "Nakit 300 ₺ + Kart 100 ₺"
 function splitLabel(parts: PaymentPart[]): string {
@@ -593,6 +602,12 @@ export default function KuryePage() {
     pendingMutations.current--;
   };
 
+  // Seçilen ama sunucuya yazıldığı doğrulanmamış ödeme yöntemleri (sipariş id →
+  // seçim). Yazılana kadar tekrar denenir, liste tazelenince ekranda korunur ve
+  // teslim isteğiyle birlikte de gider → nakit alınan sipariş "Kart" kapanmaz.
+  const unsavedPay = useRef(new Map<string, PayChoice>());
+  const payWorkers = useRef(new Map<string, Promise<void>>());
+
   // Aynı anda birden çok load() uçabilir (poll + Pusher + odak). Geç dönen ESKİ
   // cevap yenisinin üzerine yazmasın — yoksa yeni sipariş listeden düşüyordu.
   const loadSeq = useRef(0);
@@ -623,7 +638,18 @@ export default function KuryePage() {
       appliedSeq.current = req;
       setCollectionTasks(tasks ?? []);
       if (seq === mutationSeq.current && pendingMutations.current === 0) {
-        setOrders(data);
+        setOrders(
+          data.map((o) => {
+            const p = unsavedPay.current.get(o.id);
+            return p ? withPayment(o, p) : o;
+          }),
+        );
+        // Liste geldiyse bağlantı var → denemesi tükenmiş seçimleri yeniden yaz.
+        for (const id of [...unsavedPay.current.keys()]) {
+          if (payWorkers.current.has(id)) continue;
+          if (data.some((o) => o.id === id)) startPaymentWorker(id);
+          else unsavedPay.current.delete(id); // sipariş kapanmış
+        }
         // Trendyol siparişleri artık paylaşımlı depodan gelir → her kuryenin
         // ekranında görünür. Sync (buton) Pusher yaydığı için otomatik tazelenir.
         // Yemeksepeti siparişleri de aynı listeye: ikisi de pazaryeri siparişi,
@@ -740,6 +766,8 @@ export default function KuryePage() {
       document.removeEventListener("visibilitychange", onVisible);
       unsubscribe();
     };
+    // load yalnız ref ve setState kullanır; efekt bir kez kurulur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Tüm aktif paketler, en eski ilk sırada (havuz/checklist görünümü).
@@ -960,6 +988,7 @@ export default function KuryePage() {
           // Teslim eden kurye (cihazda seçili isim) — tek-kurye modunda sipariş
           // üstlenilmediği için kim teslim ettiği ancak burada damgalanır.
           courier: courier ?? undefined,
+          payment: unsavedPay.current.get(o.id),
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -969,6 +998,7 @@ export default function KuryePage() {
       if (!res.ok || data?.ok === false) {
         throw new Error(data?.error || "Teslim güncellenemedi");
       }
+      if (!payWorkers.current.has(o.id)) unsavedPay.current.delete(o.id);
       // Yazma onaylandı → listeden düş ve WhatsApp UYGULAMASINI aç.
       setOrders((prev) => prev.filter((x) => x.id !== o.id));
       setConfirming(false);
@@ -983,9 +1013,10 @@ export default function KuryePage() {
     } catch (err) {
       // Yazma başarısız: sipariş listede kalsın, kurye tekrar denesin.
       setDeliverError(
-        err instanceof Error
+        // fetch ağ hatası TypeError'dır; tarayıcının İngilizce metnini gösterme.
+        err instanceof Error && !(err instanceof TypeError)
           ? err.message
-          : "Teslim kaydedilemedi, tekrar deneyin.",
+          : "Bağlantı koptu, teslim kaydedilemedi. Tekrar deneyin.",
       );
     } finally {
       setDeliveringId(null);
@@ -1026,32 +1057,46 @@ export default function KuryePage() {
       return next;
     });
 
-  // Ödeme yöntemini optimistic güncelle + sunucuya yaz; sunucu reddederse geri al.
-  // Tek yer: hem yöntem değişimi hem yemek kartı markası bunu kullanır (tekrar yok).
-  const savePayment = async (
-    o: Order,
-    next: { method: PaymentMethod; mealCardBrand?: MealCardBrand },
-  ) => {
-    const prev = {
-      method: o.payment.method,
-      mealCardBrand: o.payment.mealCardBrand,
-    };
-    const patch = (p: { method: PaymentMethod; mealCardBrand?: MealCardBrand }) =>
-      setOrders((list) =>
-        list.map((x) =>
-          x.id === o.id ? { ...x, payment: { ...x.payment, ...p, split: undefined } } : x,
-        ),
-      );
-    patch(next);
-    clearPayError(o.id);
-    const res = await setOrderPaymentMethod(o.id, next.method, next.mealCardBrand);
-    if (!res.ok) {
-      patch(prev); // geri al
+  // Bekleyen seçimi sunucuya yazar; koparsa aralıklarla tekrar dener. Sipariş
+  // başına tek işçi: hızlı "Kart → Nakit" değişiminde istekler sıra değiştirmez.
+  const runPaymentWorker = async (id: string) => {
+    let failures = 0;
+    for (;;) {
+      const next = unsavedPay.current.get(id);
+      if (!next) return;
+      const res = await postJson<PostResult>("/api/orders/payment", { id, ...next });
+      if (res.ok) {
+        failures = 0;
+        if (unsavedPay.current.get(id) === next) {
+          unsavedPay.current.delete(id);
+          mutationSeq.current++; // yazımdan önce başlamış liste okuması bayat
+          clearPayError(id);
+        }
+        continue;
+      }
+      if (unsavedPay.current.get(id) !== next) continue;
       setPayErrors((e) => ({
         ...e,
-        [o.id]: res.error ?? "Ödeme yöntemi güncellenemedi",
+        [id]: "Bağlantı sorunu: seçim henüz kaydedilmedi, teslim ederken tekrar gönderilecek.",
       }));
+      if (failures >= PAY_RETRY_DELAYS_MS.length) return;
+      await wait(PAY_RETRY_DELAYS_MS[failures++]);
     }
+  };
+
+  const startPaymentWorker = (id: string) => {
+    if (payWorkers.current.has(id)) return; // çalışan işçi son seçimi de yazar
+    const worker = runPaymentWorker(id).finally(() => payWorkers.current.delete(id));
+    payWorkers.current.set(id, worker);
+  };
+
+  // Ödeme yöntemini ekranda hemen değiştir, arkada yaz. Tek yer: hem yöntem
+  // değişimi hem yemek kartı markası bunu kullanır.
+  const savePayment = (o: Order, next: PayChoice) => {
+    unsavedPay.current.set(o.id, next);
+    setOrders((list) => list.map((x) => (x.id === o.id ? withPayment(x, next) : x)));
+    clearPayError(o.id);
+    startPaymentWorker(o.id);
   };
 
   // Kurye kapıda gerçek yöntemi seçer. Yemek kartı → marka seçtirme modalını açar
@@ -1064,7 +1109,7 @@ export default function KuryePage() {
     if (method === "iban") {
       // IBAN seçildi: önce yöntemi kaydet (değişmişse), sonra göster/gönder modalını aç.
       if (o.payment.method !== "iban") {
-        void savePayment(o, { method, mealCardBrand: undefined });
+        savePayment(o, { method, mealCardBrand: undefined });
       }
       setIbanCopied(false);
       setIbanView("menu");
@@ -1072,7 +1117,7 @@ export default function KuryePage() {
       return;
     }
     if (o.payment.method === method) return;
-    void savePayment(o, { method, mealCardBrand: undefined });
+    savePayment(o, { method, mealCardBrand: undefined });
   };
 
   // IBAN'ı panoya kopyala (modaldeki "Kopyala" butonu).
@@ -1106,8 +1151,20 @@ export default function KuryePage() {
   const handleSaveSplit = async (parts: PaymentPart[] | null): Promise<string | null> => {
     const o = splitOrder;
     if (!o) return null;
-    const res = await setOrderPaymentSplit(o.id, parts);
-    if (!res.ok) return res.error ?? "Ödeme bölünemedi";
+    // Yarım kalmış yöntem yazımı bölmenin üstüne düşmesin: önce onu durdur.
+    const pending = unsavedPay.current.get(o.id);
+    unsavedPay.current.delete(o.id);
+    await payWorkers.current.get(o.id);
+    type SplitResult = PostResult & { method?: PaymentMethod; parts?: PaymentPart[] };
+    const res: SplitResult = await postJson<SplitResult>("/api/orders/payment", {
+      id: o.id,
+      split: parts,
+    });
+    if (!res.ok) {
+      if (pending) savePayment(o, pending);
+      return res.error ?? "Ödeme bölünemedi";
+    }
+    mutationSeq.current++;
     setOrders((list) =>
       list.map((x) =>
         x.id === o.id
@@ -1132,7 +1189,7 @@ export default function KuryePage() {
     const o = brandOrder;
     if (!o) return;
     setBrandOrder(null);
-    void savePayment(o, { method: "meal_card", mealCardBrand: brand });
+    savePayment(o, { method: "meal_card", mealCardBrand: brand });
   };
 
   const clearPinError = (id: string) =>

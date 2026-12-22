@@ -23,7 +23,6 @@ import {
 import { toggleOption } from "@/lib/orders/itemOptions";
 
 import {
-  createOrder,
   updateOrderStatus as dbUpdateStatus,
   updateOrderPayment as dbUpdatePayment,
   collectOpenAccount as dbCollectOpenAccount,
@@ -36,6 +35,8 @@ import { updateOrderDetails } from "@/actions/orderEdit";
 import { setOrderCourier as dbSetOrderCourier } from "@/actions/courier";
 import { getSavedCustomers } from "@/actions/customers";
 import { buildOrderFromDraft, calcSubtotal } from "@/lib/orders/factory";
+import { samePayment } from "@/lib/orders/paymentSplit";
+import { postJson, wait, type PostResult } from "@/lib/postJson";
 import { calcDiscountAmount, resolveDiscount } from "@/lib/orders/discount";
 import { toast } from "sonner";
 
@@ -82,6 +83,16 @@ function clearLoadRetry() {
   loadRetryTimer = null;
 }
 
+// ─── Sipariş kaydı: yeniden deneme ───────────────────────────────────────────
+// Bağlantı koptuğunda sipariş sunucuya yazılmış ama cevap gelmemiş olabilir.
+// Bu taslağın kimliği başarıya kadar saklanır; tekrar denemeler aynı id ile
+// gider → çift sipariş oluşmaz. sent: İLK gönderilen içerik — sunucuda
+// kayıtlı olabilecek en eski hal; taslak ondan farklıysa kayıt güncellenir.
+// changed: bir kez farklı içerik gönderildiyse artık hep güncelleme istenir.
+let unsavedOrder: { id: string; orderNumber: number; sent: string; changed: boolean } | null = null;
+const CREATE_RETRY_DELAYS_MS = [1_000, 3_000];
+const CREATE_RETRY_TOAST_ID = "order-create-retry";
+
 // ─── Store State ──────────────────────────────────────────────────────────────
 interface OrderStore {
   // Aktif sipariş taslağı
@@ -89,6 +100,9 @@ interface OrderStore {
 
   // Düzenleme modu — null ise yeni sipariş, dolu ise mevcut siparişin id'si
   editingOrderId: string | null;
+
+  // Düzenlemeye başlarkenki ödeme — değişmediyse kaydederken gönderilmez.
+  editingPayment: PaymentInfo | null;
 
   // Tamamlanmış siparişler (geçmiş)
   orders: Order[];
@@ -209,6 +223,7 @@ function addLine(
 export const useOrderStore = create<OrderStore>()((set, get) => ({
   draft: initialDraft,
   editingOrderId: null,
+  editingPayment: null,
   orders: [],
   ordersPeriod: "week",
   savedCustomers: [],
@@ -394,13 +409,34 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
     let order = buildOrderFromDraft(draft);
 
-    // DB'ye kaydet
-    const result = await createOrder(order, {
-      updateSavedAddress: draft.updateSavedAddress,
-    });
-    if (!result.ok) {
-      return null;
+    // DB'ye kaydet. Önceki deneme yarım kaldıysa aynı sipariş kimliğiyle.
+    const sent = JSON.stringify(draft);
+    const replaceExisting =
+      !!unsavedOrder && (unsavedOrder.changed || unsavedOrder.sent !== sent);
+    if (unsavedOrder) {
+      order = { ...order, id: unsavedOrder.id, orderNumber: unsavedOrder.orderNumber };
     }
+    unsavedOrder = {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      sent: unsavedOrder?.sent ?? sent,
+      changed: replaceExisting,
+    };
+
+    type CreateResult = PostResult & { geo?: CustomerInfo["geo"] };
+    const body = { order, updateSavedAddress: draft.updateSavedAddress, replaceExisting };
+    let result: CreateResult = await postJson<CreateResult>("/api/orders/create", body);
+    for (const delay of CREATE_RETRY_DELAYS_MS) {
+      if (result.ok) break;
+      toast.loading("Bağlantı sorunu, sipariş tekrar gönderiliyor…", {
+        id: CREATE_RETRY_TOAST_ID,
+      });
+      await wait(delay);
+      result = await postJson<CreateResult>("/api/orders/create", body);
+    }
+    toast.dismiss(CREATE_RETRY_TOAST_ID);
+    if (!result.ok) throw new Error(result.error ?? "Sipariş kaydedilemedi");
+    unsavedOrder = null;
     // Kayıtlı adres pini varsa sipariş ilk anda pinli görünsün
     if (result.geo && !order.customer.geo) {
       order = { ...order, customer: { ...order.customer, geo: result.geo } };
@@ -418,13 +454,15 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
   // ── Taslağı sıfırla ────────────────────────────────────────────────────
   resetDraft: () => {
-    set({ draft: initialDraft, editingOrderId: null });
+    unsavedOrder = null;
+    set({ draft: initialDraft, editingOrderId: null, editingPayment: null });
   },
 
   // ── Düzenleme için mevcut siparişi draft'a yükle ───────────────────────
   loadOrderForEdit: (order) => {
     set({
       editingOrderId: order.id,
+      editingPayment: order.payment,
       draft: {
         items: order.items.map((i) => (i.lineId ? i : { ...i, lineId: newLineId() })),
         customer: order.customer,
@@ -439,7 +477,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
   // ── Düzenleme modunda kaydet ───────────────────────────────────────────
   saveEdit: async () => {
-    const { draft, editingOrderId } = get();
+    const { draft, editingOrderId, editingPayment } = get();
     if (!editingOrderId) {
       return { ok: false, error: "Düzenleme modunda değil" };
     }
@@ -451,6 +489,8 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
       return { ok: false, error: "Telefon, adres ve en az bir ürün gerekli" };
     }
 
+    const paymentChanged = !samePayment(draft.payment, editingPayment);
+
     // Başarılıysa action detay sayfasına redirect eder; istemcide bu, promise'in
     // redirect hatasıyla reddedilmesi demek (yönlendirmeyi Next kendisi yapar).
     try {
@@ -459,7 +499,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
         customer: draft.customer as CustomerInfo,
         notes: draft.notes,
         discount: draft.discount ?? null,
-        payment: draft.payment,
+        payment: paymentChanged ? draft.payment : undefined,
         updateSavedAddress: draft.updateSavedAddress,
       });
       return { ok: false, error: result.error };
@@ -478,7 +518,7 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
               items: draft.items,
               customer: draft.customer as CustomerInfo,
               notes: draft.notes,
-              ...(draft.payment.method
+              ...(paymentChanged && draft.payment.method
                 ? { payment: { ...o.payment, ...draft.payment } as PaymentInfo }
                 : {}),
               subtotal,

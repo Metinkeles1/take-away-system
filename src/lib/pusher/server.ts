@@ -21,6 +21,8 @@ function getPusher(): Pusher | null {
     secret: PUSHER_SECRET,
     cluster: PUSHER_CLUSTER,
     useTLS: true,
+    // Bildirim beklenerek gönderiliyor; Pusher yavaşlarsa sipariş kaydını asmasın.
+    timeout: 4000,
   });
   return pusher;
 }

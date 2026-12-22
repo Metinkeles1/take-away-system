@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { setOrderPaymentStatus, updateOrderStatus } from "@/actions/orders";
+import {
+  setOrderPaymentMethod,
+  setOrderPaymentStatus,
+  updateOrderStatus,
+} from "@/actions/orders";
 import { collectAtDoor } from "@/lib/orders/collections";
+import { isDoorMethod } from "@/lib/orders/paymentSplit";
 import { notifyOrdersChanged } from "@/lib/pusher/server";
+import type { MealCardBrand, PaymentMethod } from "@/types";
 
 // Kurye "Teslim Et" için özel endpoint. Kurye sayfası bu isteği BEKLER; başarılı
 // yanıt alınca WhatsApp'ı açar. Böylece durum güvenilir biçimde "delivered" yazılır.
@@ -14,16 +20,25 @@ import { notifyOrdersChanged } from "@/lib/pusher/server";
 // Aksi halde ödeme alındı demektir: sipariş zaten açık hesaptaysa (tahsil için
 // tekrar kuryeye verilmişse) kapanır; settleOpenAccounts=true ise müşterinin TÜM
 // açık hesapları kapanır. İkisi de kurye adıyla tahsilat kaydına yazılır.
+//
+// payment: kuryenin seçtiği ama sunucuya yazıldığı henüz doğrulanmamış yöntem.
+// Teslimden ÖNCE yazılır; yazılamazsa teslim de olmaz (kurye tekrar dener) —
+// yoksa nakit alınan sipariş "Kart" olarak kapanıyordu.
 export async function POST(req: Request) {
   try {
-    const { id, openAccount, settleOpenAccounts, courier } = (await req.json()) as {
+    const { id, openAccount, settleOpenAccounts, courier, payment } = (await req.json()) as {
       id?: string;
       openAccount?: boolean;
       settleOpenAccounts?: boolean;
       courier?: string;
+      payment?: { method: PaymentMethod; mealCardBrand?: MealCardBrand };
     };
     if (!id) {
       return NextResponse.json({ ok: false, error: "id gerekli" }, { status: 400 });
+    }
+    if (payment && isDoorMethod(payment.method)) {
+      const pay = await setOrderPaymentMethod(id, payment.method, payment.mealCardBrand);
+      if (!pay.ok) return NextResponse.json(pay, { status: 400 });
     }
     // Teslim eden kuryeyi siparişe damgala (geçmişte "kim teslim etti" görünsün).
     const res = await updateOrderStatus(id, "delivered", courier);

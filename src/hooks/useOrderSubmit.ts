@@ -82,8 +82,11 @@ export function useOrderSubmit(): UseOrderSubmitResult {
         }
         resetDraft();
         router.push(`/orders/${order.id}`);
-      } catch {
-        toast.error("Sipariş kaydedilirken bir hata oluştu.");
+      } catch (e) {
+        toast.error("Sipariş kaydedilemedi", {
+          description: `${e instanceof Error ? e.message : "Beklenmeyen hata"}. Girdiğiniz bilgiler duruyor; tekrar deneyin, sipariş iki kez kaydolmaz.`,
+          duration: 10_000,
+        });
         setIsSubmitting(false);
       }
     },

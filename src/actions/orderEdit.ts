@@ -23,7 +23,8 @@ interface UpdateOrderDetailsInput {
   notes?: string;
   // Sepet indirimi; boşsa sipariş indirimsiz kaydedilir (eskisi kaldırılır).
   discount?: DiscountInput | null;
-  // Düzenleme ekranında ödeme yöntemi değiştirildiyse yeni ödeme bilgisi.
+  // YALNIZ düzenleme ekranında ödeme değiştirildiyse gelir. Boşsa kayıttaki
+  // korunur: ekran açıkken kurye kapıda yöntemi değiştirmiş olabilir.
   payment?: Partial<PaymentInfo>;
   // Seçilen kayıtlı adres (customer.addressId) yeni adres yerine güncellensin.
   updateSavedAddress?: boolean;
@@ -85,6 +86,10 @@ export async function updateOrderDetails(
     // eski değerler takılı kalmasın (örn. nakitten karta geçince para üstü).
     const payment = buildPayment(input.payment, total);
 
+    // Ödemeye dokunulmadı ama toplam değişti → tutmayan bölme düşer.
+    const split = existing.payment?.split as PaymentInfo["split"];
+    const dropSplit = !payment && !!split?.length && !normalizeSplit(split, total).ok;
+
     // Güncelleme ÖNCESİ kaydı döner → fırın fişinde neyin değiştiği buradan çıkar.
     const before = await OrderModel.findOneAndUpdate(
       { id },
@@ -94,7 +99,11 @@ export async function updateOrderDetails(
         notes: input.notes ?? "",
         subtotal,
         total,
-        ...(discount ? { discount } : { $unset: { discount: 1 } }),
+        ...(discount ? { discount } : {}),
+        $unset: {
+          ...(discount ? {} : { discount: 1 }),
+          ...(dropSplit ? { "payment.split": 1 } : {}),
+        },
         ...(payment ? { payment } : {}),
       },
     ).lean<EditedOrder>();

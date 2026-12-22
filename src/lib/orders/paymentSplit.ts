@@ -1,4 +1,4 @@
-import { type PaymentInfo, type PaymentPart } from "@/types";
+import { type PaymentInfo, type PaymentMethod, type PaymentPart } from "@/types";
 
 // Bölünmüş ödemenin (300 nakit + 100 kart) tek hesap noktası. Kasa, gün sonu
 // ve dashboard dökümleri yöntem başına tutarı buradan okur.
@@ -8,6 +8,24 @@ type PaymentLike = Partial<Pick<PaymentInfo, "method" | "mealCardBrand" | "split
 const EPS = 0.01;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Kapıda seçilebilen yöntemler (dışarıdan gelen değeri kayda almadan doğrula).
+const DOOR_METHODS: PaymentMethod[] = ["cash", "card", "meal_card", "iban", "online"];
+export const isDoorMethod = (m: unknown): m is PaymentMethod =>
+  DOOR_METHODS.includes(m as PaymentMethod);
+
+// İki ödeme bilgisi aynı mı (yöntem + marka + bölme).
+export function samePayment(a: PaymentLike, b: PaymentLike): boolean {
+  const key = (p: PaymentLike) =>
+    JSON.stringify([
+      p?.method ?? null,
+      p?.method === "meal_card" ? (p.mealCardBrand ?? null) : null,
+      isSplitPayment(p)
+        ? p!.split!.map((x) => [x.method, x.amount, x.mealCardBrand ?? null])
+        : null,
+    ]);
+  return key(a) === key(b);
+}
 
 // Siparişin yöntem başına tutarları. Bölünmemişse tek parça: tamamı `method`.
 export function paymentParts(payment: PaymentLike, total: number): PaymentPart[] {
