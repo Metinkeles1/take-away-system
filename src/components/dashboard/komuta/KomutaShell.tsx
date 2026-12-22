@@ -55,6 +55,7 @@ const FOCUS_REFRESH_MS = 60_000;
 
 const SECTIONS: { href: string; title: string }[] = [
   { href: "/komuta/performans", title: "Performans" },
+  { href: "/komuta/gelisim", title: "Gelişim" },
   { href: "/komuta/musteri", title: "Müşteri" },
   { href: "/komuta", title: "Genel Bakış" },
 ];
@@ -146,6 +147,10 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
     SECTIONS.find((s) => pathname === s.href || pathname.startsWith(`${s.href}/`))?.title ??
     "Genel Bakış";
 
+  // Gelişim tüm platformları yan yana, kendi zaman aralığıyla gösterir → ortak
+  // kanal/dönem filtreleri orada görünmez (seçim diğer sayfalar için korunur).
+  const ownFilters = pathname === "/komuta/gelisim";
+
   useEffect(() => {
     document.title = `${title} · Komuta Merkezi`;
   }, [title]);
@@ -158,7 +163,8 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto flex max-w-7xl flex-col">
+        {/* Gelişim tam genişlikte ve (geniş ekranda) ekran yüksekliğinde durur. */}
+        <div className={cn("mx-auto flex flex-col", ownFilters ? "min-h-full lg:h-full" : "max-w-7xl")}>
           {/* ─── Başlık ─── */}
           <header className="flex flex-wrap items-end justify-between gap-3 px-4 pt-5 sm:px-6 lg:px-8 lg:pt-7">
             <div>
@@ -168,10 +174,10 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
                 <span
                   className={cn(
                     "size-1.75 rounded-full",
-                    isLive ? "bg-emerald-500 ring-3 ring-emerald-500/15" : "bg-muted-foreground/40",
+                    isLive && !ownFilters ? "bg-emerald-500 ring-3 ring-emerald-500/15" : "bg-muted-foreground/40",
                   )}
                 />
-                {isLive ? "Canlı" : "Geçmiş dönem"}
+                {ownFilters ? "Dün geceye kadar" : isLive ? "Canlı" : "Geçmiş dönem"}
                 {lastSuccessAt &&
                   ` · ${new Date(lastSuccessAt).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" })}'te güncellendi`}
               </p>
@@ -188,10 +194,12 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
               >
                 <RefreshCw className={cn("size-3.5", busy && "animate-spin")} />
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setMapOpen(true)} className="h-8 gap-1.5">
-                <MapPin className="size-3.5" />
-                Harita
-              </Button>
+              {!ownFilters && (
+                <Button variant="outline" size="sm" onClick={() => setMapOpen(true)} className="h-8 gap-1.5">
+                  <MapPin className="size-3.5" />
+                  Harita
+                </Button>
+              )}
               <Button size="sm" asChild className="h-8 gap-1.5">
                 <Link href="/orders/new">
                   <Plus className="size-3.5" />
@@ -202,7 +210,12 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
           </header>
 
           {/* ─── Filtreler — sayfa kayarken üstte kalır ─── */}
-          <div className="sticky top-0 z-20 border-b bg-background/85 px-4 py-2 backdrop-blur supports-backdrop-filter:bg-background/70 sm:px-6 sm:py-3 lg:px-8">
+          <div
+            className={cn(
+              "sticky top-0 z-20 border-b bg-background/85 px-4 py-2 backdrop-blur supports-backdrop-filter:bg-background/70 sm:px-6 sm:py-3 lg:px-8",
+              ownFilters && "hidden",
+            )}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <Segmented
                 ariaLabel="Kanal"
@@ -273,7 +286,12 @@ export function KomutaShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex flex-col gap-4 p-4 sm:p-6 lg:px-8">
+          <div
+            className={cn(
+              "flex flex-col gap-4 p-4 sm:p-6 lg:px-8",
+              ownFilters && "min-h-0 flex-1 sm:py-4 lg:py-4",
+            )}
+          >
             {failed > 0 && (
               <div
                 role="alert"

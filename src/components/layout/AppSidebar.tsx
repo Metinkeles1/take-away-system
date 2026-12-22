@@ -34,6 +34,7 @@ import {
   UserRound,
   HeartHandshake,
   Star,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -92,6 +93,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         children: [
           { href: "/komuta",            label: "Genel Bakış", icon: LayoutDashboard },
           { href: "/komuta/performans", label: "Performans",  icon: Gauge },
+          { href: "/komuta/gelisim",    label: "Gelişim",     icon: TrendingUp },
           { href: "/komuta/musteri",    label: "Müşteri",     icon: UserRound },
         ],
       },
