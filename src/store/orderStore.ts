@@ -126,6 +126,8 @@ interface OrderStore {
   addItemWithPortion: (product: Product, portion: PortionOption) => void;
   removeItem: (itemKey: string) => void;
   updateQuantity: (itemKey: string, quantity: number) => void;
+  // Ürün kartındaki "−": o ürünün sepetteki satırından 1 adet düşer.
+  decrementProduct: (productId: string) => void;
   updateItemNote: (itemKey: string, note: string) => void;
   // Seçeneği aç/kapat; tek seçimli grupta kardeşini kaldırır, ücretliyse
   // satır tutarını günceller.
@@ -266,6 +268,14 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
         }),
       },
     }));
+  },
+
+  // Aynı ürünün birden çok satırı olabilir: önce sade satırdan düşülür,
+  // "soğansız" gibi özel istekli satır en sona kalır.
+  decrementProduct: (productId) => {
+    const lines = get().draft.items.filter((i) => i.product.id === productId);
+    const line = lines.findLast(isPlainItem) ?? lines.at(-1);
+    if (line) get().updateQuantity(orderItemKey(line), line.quantity - 1);
   },
 
   // ── Ürün notu güncelle ─────────────────────────────────────────────────

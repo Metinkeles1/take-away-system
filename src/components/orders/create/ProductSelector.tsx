@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useOrderStore } from "@/store/orderStore";
 import { useMenuStore } from "@/store/menuStore";
 import { useMenuCategories } from "@/store/categoryStore";
@@ -52,9 +52,6 @@ export default function ProductSelector() {
   // Sadece sepet kalemleri — tüm draft'a abone olursa adres/telefon yazarken
   // her tuşta ürün ızgarası baştan çizilir.
   const cartItems = useOrderStore((s) => s.draft.items);
-  const addItem = useOrderStore((s) => s.addItem);
-  const addItemWithPortion = useOrderStore((s) => s.addItemWithPortion);
-  const updateQuantity = useOrderStore((s) => s.updateQuantity);
   const [activeCategory, setActiveCategory] = useState<ProductCategory | "all">("all");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("popular");
@@ -62,6 +59,7 @@ export default function ProductSelector() {
   const menuItems = useMenuStore((s) => s.items);
   const salesRank = useMenuStore((s) => s.salesRank);
   const loadMenu = useMenuStore((s) => s.loadMenu);
+  const loadFailed = useMenuStore((s) => s.loadFailed);
   const hasCache = menuItems.length > 0;
   const isLoadingMenu = !hasCache;
 
@@ -190,7 +188,14 @@ export default function ProductSelector() {
 
       {/* Ürün grid */}
       <div className="flex-1 min-h-0 min-w-0 overflow-y-auto scrollbar-hide pt-px pb-2 px-px">
-        {isLoadingMenu ? (
+        {isLoadingMenu && loadFailed ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
+            <p>Menü yüklenemedi, bağlantı sorunu olabilir.</p>
+            <Button variant="outline" onClick={() => void loadMenu()}>
+              Tekrar dene
+            </Button>
+          </div>
+        ) : isLoadingMenu ? (
           <div className={GRID_CLASS}>
             {[...Array(12)].map((_, i) => (
               <div
@@ -221,10 +226,6 @@ export default function ProductSelector() {
                   product={product}
                   qty={qty}
                   portionable={portionable}
-                  onAdd={() => addItem(product)}
-                  onIncrement={() => addItem(product)}
-                  onDecrement={() => updateQuantity(product.id, qty - 1)}
-                  onAddPortion={(portion) => addItemWithPortion(product, portion)}
                 />
               );
             })}
@@ -357,21 +358,20 @@ interface ProductSelectCardProps {
   product: Product;
   qty: number;
   portionable: boolean;
-  onAdd: () => void;
-  onIncrement: () => void;
-  onDecrement: () => void;
-  onAddPortion: (portion: PortionOption) => void;
 }
 
-function ProductSelectCard({
+// memo: sepete her dokunuşta yalnız adedi değişen kart yeniden çizilir.
+const ProductSelectCard = memo(function ProductSelectCard({
   product,
   qty,
   portionable,
-  onAdd,
-  onIncrement,
-  onDecrement,
-  onAddPortion,
 }: ProductSelectCardProps) {
+  const addItem = useOrderStore((s) => s.addItem);
+  const addItemWithPortion = useOrderStore((s) => s.addItemWithPortion);
+  const decrementProduct = useOrderStore((s) => s.decrementProduct);
+  const onAdd = () => addItem(product);
+  const onAddPortion = (portion: PortionOption) => addItemWithPortion(product, portion);
+
   // Tek tık akışı: porsiyonlu ürünlerde de karta tıklamak doğrudan 1 porsiyon ekler.
   // Pill'ler (½ / 1 / 1½) yarım veya bir buçuk seçmek isteyene tek tıkla alternatif sunar.
   const handleCardClick = () => {
@@ -461,7 +461,7 @@ function ProductSelectCard({
                     size="sm"
                     variant="outline"
                     className="h-6 w-6 p-0 rounded-full"
-                    onClick={onDecrement}
+                    onClick={() => decrementProduct(product.id)}
                     aria-label={`${product.name} azalt`}
                   >
                     <Minus className="h-3 w-3" />
@@ -470,7 +470,7 @@ function ProductSelectCard({
                     size="sm"
                     variant="default"
                     className="h-6 w-6 p-0 rounded-full"
-                    onClick={onIncrement}
+                    onClick={onAdd}
                     aria-label={`${product.name} arttır`}
                   >
                     <Plus className="h-3 w-3" />
@@ -483,4 +483,4 @@ function ProductSelectCard({
       </div>
     </div>
   );
-}
+});

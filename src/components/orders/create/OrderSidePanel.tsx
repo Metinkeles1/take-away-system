@@ -162,7 +162,8 @@ export default function OrderSidePanel({
             selectedAddressId={draft.customer.addressId}
             updateSaved={!!draft.updateSavedAddress}
             onUpdateSavedChange={setUpdateSavedAddress}
-            autoFocus={variant === "desktop"}
+            // Düzenlemede adres zaten dolu; odaklanınca müşteri listesi sepetin üstüne açılıyordu.
+            autoFocus={variant === "desktop" && !isEditMode}
             onAddressChange={(value) => setCustomer({ address: value })}
             onAddressDetailChange={(value) => setCustomer({ addressDetail: value })}
             onPhoneChange={(value) => setCustomer({ phone: value, name: value })}

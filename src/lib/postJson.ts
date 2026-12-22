@@ -31,4 +31,18 @@ export async function postJson<T extends PostResult>(
   }
 }
 
+// Zaman aşımlı GET; ağ/sunucu hatasında null döner.
+export async function getJson<T>(url: string, timeoutMs = 15_000): Promise<T | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

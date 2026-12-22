@@ -1,8 +1,15 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { type CategoryOptions, type Product } from "@/types";
-import { getAvailableProducts, getProductSalesRanking } from "@/actions/products";
-import { getCategoryOptions } from "@/actions/menuOptions";
+import { getJson, wait } from "@/lib/postJson";
+
+interface MenuResponse {
+  items: Product[];
+  salesRank: Record<string, number> | null;
+  categoryOptions: CategoryOptions | null;
+}
+
+const RETRY_DELAYS_MS = [1_500, 4_000];
 
 interface MenuStore {
   items: Product[];
@@ -12,6 +19,8 @@ interface MenuStore {
   categoryOptions: CategoryOptions | null;
   fetchedAt: number | null;
   isRefreshing: boolean;
+  /** Son yükleme (tekrar denemelerle birlikte) başarısız oldu. */
+  loadFailed: boolean;
   /**
    * SWR davranışı: cache varsa anında döner, arka planda yine de fetch eder.
    * Cache yoksa fetch'i bekler.
@@ -27,24 +36,35 @@ export const useMenuStore = create<MenuStore>()(
       categoryOptions: null,
       fetchedAt: null,
       isRefreshing: false,
+      loadFailed: false,
 
       loadMenu: async () => {
         // Önbellek mount sonrası okunur (bkz. skipHydration). Senkron çalışır:
         // önbellekteki menü taze istek beklenmeden anında ekrana gelir.
         if (!useMenuStore.persist.hasHydrated()) void useMenuStore.persist.rehydrate();
         if (get().isRefreshing) return;
-        set({ isRefreshing: true });
-        try {
-          const [fresh, salesRank, categoryOptions] = await Promise.all([
-            getAvailableProducts(),
-            getProductSalesRanking(),
-            // Seçenekler okunamazsa menü yine açılsın — varsayılan liste kullanılır
-            getCategoryOptions().catch(() => get().categoryOptions),
-          ]);
-          set({ items: fresh, salesRank, categoryOptions, fetchedAt: Date.now() });
-        } finally {
-          set({ isRefreshing: false });
+        // Düzenleme açılırken iskelet az önce çektiyse ikinci kez isteme.
+        // (age < 0: cihaz saati geri alınmış; o zaman yine çek.)
+        const age = Date.now() - (get().fetchedAt ?? 0);
+        if (age >= 0 && age < 3_000) return;
+        set({ isRefreshing: true, loadFailed: false });
+        let menu = await getJson<MenuResponse>("/api/menu");
+        for (const delay of RETRY_DELAYS_MS) {
+          if (menu) break;
+          await wait(delay);
+          menu = await getJson<MenuResponse>("/api/menu");
         }
+        if (!menu) {
+          set({ isRefreshing: false, loadFailed: true });
+          return;
+        }
+        set({
+          items: menu.items,
+          salesRank: menu.salesRank ?? get().salesRank,
+          categoryOptions: menu.categoryOptions ?? get().categoryOptions,
+          fetchedAt: Date.now(),
+          isRefreshing: false,
+        });
       },
     }),
     {

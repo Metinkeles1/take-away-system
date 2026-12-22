@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useOrderStore, selectTotal, selectTotalItems } from "@/store/orderStore";
 import { Button } from "@/components/ui/button";
@@ -41,15 +41,16 @@ export default function OrderEditor({ mode, initialOrder }: OrderEditorProps) {
 
   const isEdit = mode === "edit";
 
-  // Create: her mount sıfırlar. Edit: store'a siparişi yükler, unmount'ta temizler.
-  useEffect(() => {
+  // Create: her mount sıfırlar. Edit: store'a siparişi yükler. İkisi de çıkarken
+  // temizler: yarım bırakılan sepetin adetleri sonraki ekranda görünmesin.
+  // Layout effect: taslak ilk çizimden önce hazır olsun, ekran boş yanıp sönmesin.
+  useLayoutEffect(() => {
     if (isEdit && initialOrder) {
       loadOrderForEdit(initialOrder);
-      return () => {
-        resetDraft();
-      };
+    } else {
+      resetDraft();
     }
-    resetDraft();
+    return () => resetDraft();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, isEdit ? initialOrder?.id : null]);
 
