@@ -1,4 +1,5 @@
 import { connectDB } from "@/lib/mongodb";
+import AdActionStatModel from "@/models/AdActionStat";
 import AdHourlyStatModel from "@/models/AdHourlyStat";
 
 // Reklam modülü — Google Ads köprü script'inden gelen saatlik rakamları kaydeder.
@@ -51,4 +52,45 @@ export async function ingestAdHourly(accountId: string, rows: Partial<AdHourlyRo
     { ordered: false },
   );
   return { saved: valid.length, ignored: rows.length - valid.length };
+}
+
+export type AdActionRow = {
+  campaignId: string;
+  date: string;
+  action: string;
+  category?: string;
+  conversions: number;
+  allConversions: number;
+};
+
+/** Arama, yol tarifi, menü… hangi işlemden kaç tane (gün × işlem). */
+export async function ingestAdActions(accountId: string, rows: Partial<AdActionRow>[]) {
+  const valid = rows.filter((r) => r.campaignId && r.action && DATE_RE.test(String(r.date)));
+  if (!valid.length) return;
+  await connectDB();
+  await AdActionStatModel.bulkWrite(
+    valid.map((r) => {
+      const key = {
+        accountId,
+        campaignId: String(r.campaignId),
+        date: String(r.date),
+        action: String(r.action).slice(0, 200),
+      };
+      return {
+        updateOne: {
+          filter: key,
+          update: {
+            $set: {
+              ...key,
+              category: String(r.category ?? "").slice(0, 60),
+              conversions: num(r.conversions),
+              allConversions: num(r.allConversions),
+            },
+          },
+          upsert: true,
+        },
+      };
+    }),
+    { ordered: false },
+  );
 }

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isBridge } from "@/lib/ads/auth";
 import { ingestAdHourly, type AdHourlyRow } from "@/lib/ads/ingest";
+import { markSeen } from "@/lib/ads/sync";
 
-// Google Ads köprü script'inin (Masaüstü/Google Ads/02-kopru.js) saatlik rakam gönderdiği uç.
+// ESKİ köprünün (v1, 02-kopru.js) uç noktası. Yeni köprü /api/ads/sync kullanır;
+// Google Ads'teki script yenilenince bu dosya silinebilir.
 // Erişim: ADS_INGEST_TOKEN — script'teki AYAR.ANAHTAR ile aynı olmalı.
 //   POST /api/ads/ingest   Header: "Authorization: Bearer <token>"
 //   Gövde: { accountId: string, rows: AdHourlyRow[] }
@@ -11,11 +14,7 @@ export const dynamic = "force-dynamic";
 const MAX_ROWS = 5000;
 
 export async function POST(req: NextRequest) {
-  const token = process.env.ADS_INGEST_TOKEN;
-  const provided = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!token || provided !== token) {
-    return NextResponse.json({ error: "yetkisiz" }, { status: 401 });
-  }
+  if (!isBridge(req)) return NextResponse.json({ error: "yetkisiz" }, { status: 401 });
 
   let accountId: string;
   let rows: Partial<AdHourlyRow>[];
@@ -30,6 +29,7 @@ export async function POST(req: NextRequest) {
   if (rows.length > MAX_ROWS) return NextResponse.json({ error: "çok fazla satır" }, { status: 413 });
 
   try {
+    await markSeen(accountId);
     return NextResponse.json(await ingestAdHourly(accountId, rows));
   } catch (err) {
     console.error("[POST /api/ads/ingest]", err);

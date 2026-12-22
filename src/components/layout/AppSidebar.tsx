@@ -115,6 +115,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
           { href: "/dashboard/trendyol/promotions", label: "Kampanyalar",     icon: Megaphone },
         ],
       },
+      { kind: "leaf", href: "/reklam",     label: "Reklam",       icon: Megaphone,      color: "text-amber-400",  activeBg: "bg-amber-500/15" },
     ],
   },
   {
