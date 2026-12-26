@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const setting = await readGoogleContactsSetting();
   if (!setting.clientId || !setting.clientSecret) {
-    return NextResponse.redirect(`${origin}/settings?google=missing-client`);
+    return NextResponse.redirect(`${origin}/settings?bolum=telefon&google=missing-client`);
   }
   // state: dönüşün bu tarayıcıdan başlatılan akışa ait olduğunu doğrular.
   const state = randomBytes(16).toString("hex");

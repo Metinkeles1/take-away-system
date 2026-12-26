@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensurePrintAgentConfig, patchPrintAgentConfig } from "@/lib/printAgent/agent";
 
-// Ayarlar → "Trendyol Otomatik Kabul ve Yazıcı" → "Kurulum dosyasını indir".
+// Ayarlar → "Yazıcı ve mutfak" → "Kasa yazıcı programı" → "Kurulum dosyasını indir".
 // Tek bir .bat döner: çift tıklanınca programı %LOCALAPPDATA%\TrendyolYazici'ye
 // kurar, bu sitenin adresini + cihaz anahtarını yazar, Windows açılışına ekler
 // ve başlatır. Yönetici izni gerekmez. Metin ASCII tutulur (cmd kod sayfası).

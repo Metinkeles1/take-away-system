@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCircle2, Copy, RefreshCw, Send } from "lucide-react";
+import { Check, Copy, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -11,8 +11,8 @@ import {
 } from "@/actions/yemeksepeti";
 import type { DispatchLogRow } from "@/lib/yemeksepeti/dispatch";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
+import { Choices, Details, SettingsCard, SettingsRow, Switch } from "./ui";
 
 const KIND_LABEL: Record<string, string> = {
   queued: "Sıraya alındı",
@@ -40,7 +40,8 @@ function rowTone(r: DispatchLogRow): string {
 }
 
 function timeLabel(iso: string): string {
-  return new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul",
+  return new Date(iso).toLocaleString("tr-TR", {
+    timeZone: "Europe/Istanbul",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -122,128 +123,113 @@ export function YemeksepetiDispatchLogs() {
   const winner = logs.find((l) => l.kind === "attempt" && l.ok && l.via)?.via;
 
   return (
-    <div className="mt-4 border-t pt-4">
-      <div className="mb-2 flex items-center gap-2">
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <p className="min-w-0 flex-1 text-sm font-semibold">Otomatik kabul</p>
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <Checkbox
-            checked={accept?.on ?? false}
-            disabled={accept === null}
-            onCheckedChange={(v) => void patchAccept({ on: v === true })}
+    <SettingsCard title="Otomatik işlemler">
+      <SettingsRow
+        title="Otomatik kabul"
+        description="Yeni sipariş 20–40 sn içinde kabul edilir ve kasa fişi basılır. İleri tarihli siparişleri elle kabul edin."
+        action={
+          <Switch
+            on={accept?.on ?? false}
+            busy={accept === null}
+            label="Yemeksepeti otomatik kabul"
+            onToggle={() => accept && void patchAccept({ on: !accept.on })}
           />
-          {accept?.on ? "Açık" : "Kapalı"}
-        </label>
-      </div>
-      <p className="mb-2 text-xs text-muted-foreground">
-        Yeni Yemeksepeti siparişi gelince kasadaki eklenti siparişi kendisi kabul eder (yaklaşık 20–40
-        sn içinde) ve kasa fişi kendiliğinden basılır. Kasada elle kabul ettiğiniz siparişin fişi basılmaz.
-        Kasada Yemeksepeti paneli ve kasa yazıcı programı açık olmalı.
-        İleri tarihli siparişler elle kabul edilir.
-      </p>
+        }
+      />
       {accept?.on && (
-        <div className="mb-4">
-          <p className="mb-1.5 text-xs text-muted-foreground">Müşteriye bildirilen teslim süresi</p>
-          <div className="flex flex-wrap gap-1.5">
-            {ACCEPT_MINUTES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  if (m !== accept.minutes) void patchAccept({ minutes: m });
-                }}
-                className={
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors " +
-                  (m === accept.minutes ? "border-orange-500 bg-orange-500 text-white" : "hover:bg-muted")
-                }
-              >
-                {m === 0 ? "Yemeksepeti önerisi" : `${m} dk`}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="mb-2 mt-4 flex items-center gap-2 border-t pt-4">
-        <Send className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <p className="min-w-0 flex-1 text-sm font-semibold">Otomatik &quot;yola çıktı&quot;</p>
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <Checkbox
-            checked={enabled ?? false}
-            disabled={enabled === null}
-            onCheckedChange={(v) => void toggle(v === true)}
+        <>
+          <p className="text-xs text-muted-foreground">
+            Kasada Yemeksepeti paneli ve kasa yazıcı programı açık olmalı. Kasada elle kabul ettiğiniz
+            siparişin fişi basılmaz.
+          </p>
+          <Choices
+            label="Müşteriye bildirilen teslim süresi"
+            value={accept.minutes}
+            options={ACCEPT_MINUTES.map((m) => ({ value: m, label: m === 0 ? "Yemeksepeti önerisi" : `${m} dk` }))}
+            onChange={(m) => void patchAccept({ minutes: m })}
           />
-          {enabled ? "Açık" : "Kapalı"}
-        </label>
-      </div>
-      <p className="mb-3 text-xs text-muted-foreground">
-        Kurye &quot;Yola çıktım&quot; deyince kasadaki eklenti Yemeksepeti&apos;ye &quot;yola
-        çıktı&quot; gönderir. Gönderilemezse kayıtta görünür, o zaman kasada elle basın.
-      </p>
-
-      <div className="mb-2 flex items-center gap-2 text-xs">
-        <span className="min-w-0 flex-1 text-muted-foreground">
-          {logs.length === 0
-            ? "Henüz kayıt yok."
-            : `${okCount} başarılı · ${failCount} başarısız${learned ? " · doğru biçim öğrenildi" : ""}${
-                winner ? ` · tutan yol: ${VIA_LABEL[winner] ?? winner}` : ""
-              }`}
-        </span>
-        <Button variant="outline" size="sm" className="h-8" onClick={() => void load()}>
-          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-          Yenile
-        </Button>
-        <Button size="sm" className="h-8" onClick={() => void copy()} disabled={logs.length === 0}>
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "Kopyalandı" : "Kayıtları kopyala"}
-        </Button>
-      </div>
-
-      {logs.length > 0 && (
-        <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border text-xs">
-          {logs.map((r) => (
-            <li key={r.id} className="flex gap-2 px-3 py-2">
-              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", rowTone(r))} />
-              <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-x-2">
-                  <span className="font-medium">{KIND_LABEL[r.kind] ?? r.kind}</span>
-                  {r.shortCode && <span className="tabular-nums">#{r.shortCode}</span>}
-                  {r.kind === "attempt" && (
-                    <span className={r.ok ? "text-emerald-600" : "text-rose-600"}>
-                      {r.ok ? "başarılı" : "başarısız"}
-                    </span>
-                  )}
-                  <span className="ml-auto tabular-nums text-muted-foreground">{timeLabel(r.at)}</span>
-                </p>
-                {(r.note || r.httpStatus != null || r.responseState || r.via || r.extVersion) && (
-                  <p className="text-muted-foreground">
-                    {[
-                      r.note,
-                      r.via ? (VIA_LABEL[r.via] ?? r.via) : null,
-                      r.extVersion ? `eklenti v${r.extVersion}` : null,
-                      r.httpStatus != null ? `HTTP ${r.httpStatus}` : null,
-                      r.responseState ? `durum: ${r.responseState}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
-                {r.clickTexts?.length ? (
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Tıklanan: {r.clickTexts.map((t) => `"${t}"`).join(" → ")}
-                  </p>
-                ) : null}
-                {r.requestBody && (
-                  <p className="mt-0.5 break-all font-mono text-[11px] text-foreground/80">{r.requestBody}</p>
-                )}
-                {r.responseInfo && (
-                  <p className="mt-0.5 break-all text-[11px] text-rose-600">{r.responseInfo}</p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        </>
       )}
-    </div>
+
+      <div className="border-t pt-4">
+        <SettingsRow
+          title="Otomatik “yola çıktı”"
+          description="Kurye “Yola çıktım” deyince Yemeksepeti'ye bildirilir. Gönderilemezse kasada elle basın."
+          action={
+            <Switch
+              on={enabled ?? false}
+              busy={enabled === null}
+              label="Yemeksepeti otomatik yola çıktı"
+              onToggle={() => void toggle(!enabled)}
+            />
+          }
+        />
+      </div>
+
+      <Details title="“Yola çıktı” kayıtları">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            {logs.length === 0
+              ? "Henüz kayıt yok."
+              : `${okCount} başarılı · ${failCount} başarısız${learned ? " · doğru biçim öğrenildi" : ""}${winner ? ` · tutan yol: ${VIA_LABEL[winner] ?? winner}` : ""
+              }`}
+          </span>
+          <Button variant="outline" size="sm" className="h-8" onClick={() => void load()}>
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+            Yenile
+          </Button>
+          <Button variant="outline" size="sm" className="h-8" onClick={() => void copy()} disabled={logs.length === 0}>
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? "Kopyalandı" : "Kayıtları kopyala"}
+          </Button>
+        </div>
+
+        {logs.length > 0 && (
+          <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border text-xs">
+            {logs.map((r) => (
+              <li key={r.id} className="flex gap-2 px-3 py-2">
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", rowTone(r))} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2">
+                    <span className="font-medium">{KIND_LABEL[r.kind] ?? r.kind}</span>
+                    {r.shortCode && <span className="tabular-nums">#{r.shortCode}</span>}
+                    {r.kind === "attempt" && (
+                      <span className={r.ok ? "text-emerald-600" : "text-rose-600"}>
+                        {r.ok ? "başarılı" : "başarısız"}
+                      </span>
+                    )}
+                    <span className="ml-auto tabular-nums text-muted-foreground">{timeLabel(r.at)}</span>
+                  </p>
+                  {(r.note || r.httpStatus != null || r.responseState || r.via || r.extVersion) && (
+                    <p className="text-muted-foreground">
+                      {[
+                        r.note,
+                        r.via ? (VIA_LABEL[r.via] ?? r.via) : null,
+                        r.extVersion ? `eklenti v${r.extVersion}` : null,
+                        r.httpStatus != null ? `HTTP ${r.httpStatus}` : null,
+                        r.responseState ? `durum: ${r.responseState}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {r.clickTexts?.length ? (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Tıklanan: {r.clickTexts.map((t) => `"${t}"`).join(" → ")}
+                    </p>
+                  ) : null}
+                  {r.requestBody && (
+                    <p className="mt-0.5 break-all font-mono text-[11px] text-foreground/80">{r.requestBody}</p>
+                  )}
+                  {r.responseInfo && (
+                    <p className="mt-0.5 break-all text-[11px] text-rose-600">{r.responseInfo}</p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Details>
+    </SettingsCard>
   );
 }

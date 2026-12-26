@@ -12,9 +12,8 @@ import { syncCustomersToGoogleContacts } from "@/actions/customers";
 import { GoogleContactsHistorySheet } from "@/components/settings/GoogleContactsHistorySheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Details, SettingsCard } from "./ui";
 import {
-  BookUser,
   Check,
   CloudUpload,
   Copy,
@@ -43,7 +42,8 @@ function describeStats(r: {
 }
 
 function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul",
+  return new Date(iso).toLocaleString("tr-TR", {
+    timeZone: "Europe/Istanbul",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -80,7 +80,7 @@ export function GoogleContactsCard() {
     if (g === "connected") toast.success("Google Kişiler bağlandı");
     else if (g === "missing-client") toast.error("Önce Client ID ve Secret'ı kaydedin");
     else toast.error("Google'a bağlanılamadı", { description: params.get("msg") ?? undefined });
-    window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState(null, "", "/settings?bolum=telefon");
   }, [load]);
 
   const redirectUri = `${origin}${CALLBACK_PATH}`;
@@ -150,105 +150,137 @@ export function GoogleContactsCard() {
   const clientReady = Boolean(status?.clientId && status.hasSecret);
   const clientFormOpen = !clientReady || showClient;
 
-  return (
-    <section className="mb-8">
-      <Card>
-        <CardContent className="p-4">
-          <div className="mb-3 flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
-              <BookUser className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">Google Kişiler</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {!status
-                  ? "Yükleniyor…"
-                  : dropped
-                    ? `Bağlantı düştü: ${status.email ?? "Google hesabı"} — müşteriler rehbere gitmiyor`
-                    : connected
-                    ? `Bağlı: ${status.email ?? "Google hesabı"} — yeni müşteriler otomatik eklenir`
-                    : "Bağlı değil — müşteriler telefon rehberine elle (CSV) aktarılıyor"}
-              </p>
-            </div>
-          </div>
+  const clientForm = status && (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
+        <code className="min-w-0 flex-1 truncate text-xs">{redirectUri}</code>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0"
+          onClick={() => void handleCopy()}
+          aria-label="Yönlendirme adresini kopyala"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      <Input
+        value={clientId}
+        onChange={(e) => setClientId(e.target.value)}
+        placeholder="Client ID (…apps.googleusercontent.com)"
+        className="font-mono text-xs"
+      />
+      <Input
+        type="password"
+        value={clientSecret}
+        onChange={(e) => setClientSecret(e.target.value)}
+        placeholder={
+          status.hasSecret ? "Client Secret (kayıtlı — değiştirmek için girin)" : "Client Secret"
+        }
+        className="font-mono text-xs"
+        autoComplete="off"
+      />
+      <Button
+        variant={clientReady ? "outline" : "default"}
+        onClick={() => void handleSaveClient()}
+        disabled={saving || !clientId.trim()}
+      >
+        {saving ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Check className="h-4 w-4" />
+        )}
+        Kaydet
+      </Button>
+    </div>
+  );
 
-          {connected && status && (
-            <div className="space-y-3">
-              {dropped && (
-                <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900/60 dark:bg-red-950/30">
-                  <p className="text-xs text-red-700 dark:text-red-300">
-                    Google bağlantıyı kesti (izin süresi doldu ya da geri
-                    alındı). Tekrar bağlanınca bu arada eklenen müşteriler
-                    otomatik gönderilir.
-                  </p>
-                  <Button asChild className="w-full">
-                    <a href="/api/google-contacts/connect">
-                      <LogIn className="h-4 w-4" />
-                      Tekrar Bağlan
-                    </a>
-                  </Button>
-                </div>
-              )}
-              {status.lastSync && (
-                <p
-                  className={
-                    "rounded-lg px-3 py-2 text-xs " +
-                    (status.lastSync.error
-                      ? "bg-red-50 text-red-700"
-                      : "bg-muted text-muted-foreground")
-                  }
-                >
-                  Son gönderim {formatDateTime(status.lastSync.at)}:{" "}
-                  {status.lastSync.error
-                    ? status.lastSync.error
-                    : describeStats(status.lastSync)}
+  return (
+    <>
+      <SettingsCard
+        title="Google Kişiler"
+        description={
+          !status
+            ? "Yükleniyor…"
+            : dropped
+              ? `Bağlantı düştü: ${status.email ?? "Google hesabı"}. Müşteriler rehbere gitmiyor.`
+              : connected
+                ? `Bağlı: ${status.email ?? "Google hesabı"}. Yeni müşteriler rehbere kendiliğinden eklenir.`
+                : "Bağlı değil. Bağlarsanız yeni müşteriler telefon rehberine kendiliğinden eklenir."
+        }
+      >
+        {connected && status && (
+          <div className="space-y-3">
+            {dropped && (
+              <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900/60 dark:bg-red-950/30">
+                <p className="text-xs text-red-700 dark:text-red-300">
+                  Google bağlantıyı kesti (izin süresi doldu ya da geri
+                  alındı). Tekrar bağlanınca bu arada eklenen müşteriler
+                  otomatik gönderilir.
                 </p>
-              )}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Button
-                  onClick={() => void handleSync("new")}
-                  disabled={busy !== null}
-                >
-                  {busy === "new" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CloudUpload className="h-4 w-4" />
-                  )}
-                  Yenileri Gönder
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => void handleSync("all")}
-                  disabled={busy !== null}
-                  title="Tüm müşterileri kontrol eder: eksikleri ekler, eski/bozuk kayıtları düzeltir"
-                >
-                  {busy === "all" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ListChecks className="h-4 w-4" />
-                  )}
-                  Rehberi Düzelt
+                <Button asChild className="w-full">
+                  <a href="/api/google-contacts/connect">
+                    <LogIn className="h-4 w-4" />
+                    Tekrar Bağlan
+                  </a>
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Rehberdeki müşteriler her zaman sistemdeki haliyle görünür
-                (&quot;Birsel Sk 23/3 - Ahmet&quot;). &quot;Rehberi Düzelt&quot;
-                tüm müşterileri tarar: rehberde olmayanı ekler, farklı olanı
-                sistemdeki isim, adres ve notla yeniden yazar — elle eklenmiş
-                olsa bile. Müşteri olmayan numaralara dokunulmaz; değişen eski
-                isimler Gönderim Geçmişi&apos;nde durur.
+            )}
+            {status.lastSync && (
+              <p
+                className={
+                  "rounded-lg px-3 py-2 text-xs " +
+                  (status.lastSync.error
+                    ? "bg-red-50 text-red-700"
+                    : "bg-muted text-muted-foreground")
+                }
+              >
+                Son gönderim {formatDateTime(status.lastSync.at)}:{" "}
+                {status.lastSync.error
+                  ? status.lastSync.error
+                  : describeStats(status.lastSync)}
               </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => void handleSync("new")}
+                disabled={busy !== null}
+              >
+                {busy === "new" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CloudUpload className="h-4 w-4" />
+                )}
+                Yenileri Gönder
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void handleSync("all")}
+                disabled={busy !== null}
+                title="Tüm müşterileri kontrol eder: eksikleri ekler, eski/bozuk kayıtları düzeltir"
+              >
+                {busy === "all" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ListChecks className="h-4 w-4" />
+                )}
+                Rehberi Düzelt
+              </Button>
+              <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+                <History className="h-4 w-4" />
+                Gönderim Geçmişi
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              &quot;Rehberi Düzelt&quot; tüm müşterileri tarar: eksik olanı
+              ekler, farklı olanı sistemdeki isim, adres ve notla yeniden
+              yazar — elle eklenmiş olsa bile. Müşteri olmayan numaralara
+              dokunmaz; eski isimler Gönderim Geçmişi&apos;nde durur.
+            </p>
+            <Details title="Bağlantı ayarları">
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
-                  size="sm"
-                  onClick={() => setHistoryOpen(true)}
-                >
-                  <History className="h-4 w-4" />
-                  Gönderim Geçmişi
-                </Button>
-                <Button
-                  variant="ghost"
                   size="sm"
                   onClick={() => void handleDisconnect()}
                   disabled={busy !== null}
@@ -256,25 +288,28 @@ export function GoogleContactsCard() {
                   <Unplug className="h-4 w-4" />
                   Bağlantıyı Kes
                 </Button>
-                <Button asChild variant="ghost" size="sm">
+                <Button asChild variant="outline" size="sm">
                   <a href="/api/google-contacts/connect">
                     <LogIn className="h-4 w-4" />
                     Başka hesapla bağlan
                   </a>
                 </Button>
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   onClick={() => setShowClient((v) => !v)}
                 >
                   İstemci bilgileri
                 </Button>
               </div>
-            </div>
-          )}
+              {clientFormOpen && clientForm}
+            </Details>
+          </div>
+        )}
 
-          {status && !connected && (
-            <ol className="mb-3 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+        {status && !connected && (
+          <Details title="Nasıl bağlanır?" open={!clientReady}>
+            <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
               <li>
                 <a
                   href="https://console.cloud.google.com/apis/library/people.googleapis.com"
@@ -302,76 +337,32 @@ export function GoogleContactsCard() {
                 Devam et.
               </li>
             </ol>
-          )}
+          </Details>
+        )}
 
-          {status && clientFormOpen && (
-            <div className="mt-3 space-y-2">
-              <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
-                <code className="min-w-0 flex-1 truncate text-xs">{redirectUri}</code>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  onClick={() => void handleCopy()}
-                  aria-label="Yönlendirme adresini kopyala"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              <Input
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                placeholder="Client ID (…apps.googleusercontent.com)"
-                className="font-mono text-xs"
-              />
-              <Input
-                type="password"
-                value={clientSecret}
-                onChange={(e) => setClientSecret(e.target.value)}
-                placeholder={
-                  status.hasSecret ? "Client Secret (kayıtlı — değiştirmek için girin)" : "Client Secret"
-                }
-                className="font-mono text-xs"
-                autoComplete="off"
-              />
-              <Button
-                variant={clientReady ? "outline" : "default"}
-                onClick={() => void handleSaveClient()}
-                disabled={saving || !clientId.trim()}
-                className="w-full"
-              >
-                {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-                Kaydet
-              </Button>
-            </div>
-          )}
+        {!connected && clientFormOpen && clientForm}
 
-          {status && !connected && (
-            <Button
-              asChild={clientReady}
-              disabled={!clientReady}
-              className="mt-2 w-full"
-            >
-              {clientReady ? (
-                <a href="/api/google-contacts/connect">
-                  <LogIn className="h-4 w-4" />
-                  Google ile Bağlan
-                </a>
-              ) : (
-                <span>
-                  <LogIn className="h-4 w-4" />
-                  Google ile Bağlan
-                </span>
-              )}
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+        {status && !connected && (
+          <Button
+            asChild={clientReady}
+            disabled={!clientReady}
+            className="w-full sm:w-auto"
+          >
+            {clientReady ? (
+              <a href="/api/google-contacts/connect">
+                <LogIn className="h-4 w-4" />
+                Google ile Bağlan
+              </a>
+            ) : (
+              <>
+                <LogIn className="h-4 w-4" />
+                Google ile Bağlan
+              </>
+            )}
+          </Button>
+        )}
+      </SettingsCard>
       <GoogleContactsHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
-    </section>
+    </>
   );
 }

@@ -29,7 +29,7 @@ Panelin hiçbir koleksiyonuna alan eklenmez. Özellik ilk kez açılana kadar bu
 
 1. `src/components/layout/AppShell.tsx`: `<IncomingCallCards />`
 2. `src/app/orders/new/page.tsx`: `<CallPrefill />`
-3. `src/app/settings/page.tsx`: `<AramaSettingsCard />`
+3. `src/app/settings/page.tsx`: `<AramaSettingsCard />` (“Telefon ve rehber” bölümü)
 
 Ayrıca `src/store/orderStore.ts` içindeki `hasPendingOrderSave` yalnız bu modül içindir.
 

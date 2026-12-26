@@ -179,15 +179,15 @@ export function PrintAgentLog() {
   const s = log?.summary;
 
   return (
-    <div className="mt-4 border-t pt-3">
+    <div className="border-t pt-3">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center justify-between text-sm font-medium"
         aria-expanded={open}
       >
-        İşlem geçmişi (kaç saniyede kabul / fiş)
-        <ChevronDown className={"h-4 w-4 transition-transform " + (open ? "rotate-180" : "")} />
+        İşlem geçmişi
+        <ChevronDown className={"h-4 w-4 text-muted-foreground transition-transform " + (open ? "rotate-180" : "")} />
       </button>
 
       {open && (
@@ -199,7 +199,7 @@ export function PrintAgentLog() {
                   key={k}
                   type="button"
                   onClick={() => setRange(k)}
-                  className={"rounded-md px-3 py-1 " + (range === k ? "bg-orange-500 text-white" : "")}
+                  className={"rounded-md px-3 py-1 " + (range === k ? "bg-primary text-primary-foreground" : "")}
                 >
                   {k === "today" ? "Bugün" : "Son 7 gün"}
                 </button>
@@ -249,7 +249,7 @@ export function PrintAgentLog() {
                 onClick={() => setFilter(f.key)}
                 className={
                   "rounded-full border px-3 py-1 text-xs " +
-                  (filter === f.key ? "border-orange-500 bg-orange-50 text-orange-700" : "")
+                  (filter === f.key ? "border-primary bg-primary text-primary-foreground" : "")
                 }
               >
                 {f.label}

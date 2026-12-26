@@ -9,13 +9,14 @@ import {
 } from "@/lib/integrations/googleContacts";
 
 // Google izin sayfasından dönüş: kodu refresh token'a çevirip kaydeder ve
-// Ayarlar'a geri yollar (?google=connected | error).
+// Ayarlar'a geri yollar (?bolum=telefon&google=connected | error).
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const back = (status: string, msg?: string) => {
     const url = new URL("/settings", origin);
+    url.searchParams.set("bolum", "telefon");
     url.searchParams.set("google", status);
     if (msg) url.searchParams.set("msg", msg.slice(0, 200));
     const res = NextResponse.redirect(url);

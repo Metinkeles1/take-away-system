@@ -7,7 +7,7 @@ import { listPrintAgentDevices, readPrintAgentConfig } from "@/lib/printAgent/ag
 import { getTrendyolAccounts } from "@/lib/integrations/trendyol/accounts";
 import { istanbulDayStart, istanbulDayStartDaysAgo } from "@/lib/datetime";
 
-// Kasa programının işlem geçmişi (Ayarlar > Trendyol Otomatik Kabul > Geçmiş):
+// Kasa programının işlem geçmişi (Ayarlar > Yazıcı ve mutfak > İşlem geçmişi):
 // her sipariş için kaç saniyede kabul edildi / fişi basıldı, hata var mı, ve
 // arşivde olup programın hiç işlemediği Trendyol siparişleri ("işlenmedi").
 

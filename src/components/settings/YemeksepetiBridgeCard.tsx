@@ -1,21 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, Loader2, Plug, RefreshCw } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 
 import {
   getYemeksepetiBridgeStatus,
   type YemeksepetiBridgeStatus,
 } from "@/actions/yemeksepeti";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Details, SettingsCard, StatusLine } from "./ui";
 import { YemeksepetiDispatchLogs } from "./YemeksepetiDispatchLogs";
 
 function formatAgo(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
   if (mins < 1) return "az önce";
   if (mins < 60) return `${mins} dk önce`;
-  return new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul",
+  return new Date(iso).toLocaleString("tr-TR", {
+    timeZone: "Europe/Istanbul",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -71,49 +72,29 @@ export function YemeksepetiBridgeCard() {
         : "Henüz veri gelmedi.";
 
   return (
-    <section className="mb-8">
-      <Card>
-        <CardContent className="p-4">
-          <div className="mb-3 flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-700">
-              <Plug className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">Yemeksepeti Köprüsü</p>
-              <p className="text-xs text-muted-foreground">
-                Kasadaki bilgisayarda Yemeksepeti paneli açıkken siparişleri bu sisteme
-                aktaran Chrome eklentisi. Siparişleri okur; tek yazdığı şey kurye yola
-                çıkınca Yemeksepeti&apos;ye &quot;yola çıktı&quot; bildirmektir (aşağıdan kapatılabilir).
-              </p>
-            </div>
-          </div>
-
-          <div className="mb-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                status?.lastDataAt ? "bg-emerald-500" : "bg-muted-foreground/40"
-              }`}
-            />
-            <span className="min-w-0 flex-1">{statusText}</span>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="Durumu yenile"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            </button>
-          </div>
-
+    <>
+      <SettingsCard
+        title="Yemeksepeti Köprüsü"
+        description="Kasadaki bilgisayarda Yemeksepeti paneli açıkken siparişleri buraya aktaran Chrome eklentisi."
+      >
+        <div className="space-y-2">
+          <StatusLine
+            tone={status?.lastDataAt ? "ok" : "idle"}
+            onRefresh={() => void load()}
+            refreshing={loading}
+          >
+            {statusText}
+          </StatusLine>
           {status?.configured && <BillingLine report={status.billing} />}
+        </div>
 
-          <ol className="mb-3 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+        <Details title="Eklentiyi kur veya güncelle" open={status?.configured === true && !status.lastDataAt}>
+          <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
             {STEPS.map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>
-
-          <Button asChild className="w-full" disabled={blocked}>
+          <Button asChild disabled={blocked}>
             <a
               href="/api/yemeksepeti/extension"
               download
@@ -130,14 +111,14 @@ export function YemeksepetiBridgeCard() {
               Eklentiyi indir
             </a>
           </Button>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Paket bağlantı anahtarını içerir; kasa dışında kimseyle paylaşmayın.
           </p>
+        </Details>
+      </SettingsCard>
 
-          <YemeksepetiDispatchLogs />
-        </CardContent>
-      </Card>
-    </section>
+      <YemeksepetiDispatchLogs />
+    </>
   );
 }
 
@@ -151,13 +132,7 @@ function BillingLine({ report }: { report: YemeksepetiBridgeStatus["billing"] })
       ? "Hakediş çekme: panelde Geçmiş Siparişler'den bir siparişin detayını bir kez açın; eklenti sorguyu öğrensin."
       : report.details?.error
         ? `Hakediş çekme sorunlu (${formatAgo(report.at)}): ${report.details.error}`
-        : `Hakediş çekme çalışıyor · son tur ${formatAgo(report.at)}${
-            report.details ? ` · ${report.details.ok} sipariş güncellendi` : ""
-          }`;
-  return (
-    <div className="mb-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs">
-      <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-500"}`} />
-      <span className="min-w-0 flex-1 wrap-break-word">{text}</span>
-    </div>
-  );
+        : `Hakediş çekme çalışıyor · son tur ${formatAgo(report.at)}${report.details ? ` · ${report.details.ok} sipariş güncellendi` : ""
+        }`;
+  return <StatusLine tone={ok ? "ok" : "warn"}>{text}</StatusLine>;
 }
