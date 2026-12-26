@@ -30,6 +30,7 @@ import { YemeksepetiBridgeCard } from "@/components/settings/YemeksepetiBridgeCa
 import { MigrosCard } from "@/components/settings/MigrosCard";
 import { TrendyolPrintAgentCard } from "@/components/settings/TrendyolPrintAgentCard";
 import { StationPrintCard } from "@/components/settings/StationPrintCard";
+import { AramaSettingsCard } from "@/components/arama/AramaSettingsCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -453,6 +454,9 @@ export default function SettingsPage() {
 
         {/* Mutfak istasyonları — ocakbaşı / fırın fişlerini ayrı yazıcıya böl */}
         <StationPrintCard />
+
+        {/* Arama Yakalayıcı — gelen aramayı karta çeviren telefon uygulaması */}
+        <AramaSettingsCard />
 
         {/* Yemeksepeti — panelden okuyan Chrome eklentisi (indirme + durum) */}
         <YemeksepetiBridgeCard />

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arama Yakalayıcı</string>
+    <!-- Kurulum ekranında hazır gelen panel adresi; ekrandan değiştirilebilir. -->
+    <string name="default_address">siparis.konakkebap.com</string>
+
+    <color name="brand">#047857</color>
+    <color name="page">#F4F6F5</color>
+    <color name="ink">#17211D</color>
+    <color name="muted">#5B6863</color>
+    <color name="line">#DCE3E0</color>
+    <color name="warn">#9A3412</color>
+
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:colorAccent">@color/brand</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

@@ -89,6 +89,10 @@ function clearLoadRetry() {
 // changed: bir kez farklı içerik gönderildiyse artık hep güncelleme istenir.
 let unsavedOrder: { id: string; orderNumber: number; sent: string; changed: boolean } | null = null;
 
+// Taslağın kaydı sürüyor ya da sonucu belirsiz. Bu sırada taslak başka yere
+// taşınırsa kimliği kaybolur ve sipariş iki kez kaydolabilir (bkz. components/arama).
+export const hasPendingOrderSave = (): boolean => unsavedOrder !== null;
+
 // Sipariş yazımı: bağlantı koparsa iki kez daha dener (istekler tekrara dayanıklı).
 const SAVE_RETRY_DELAYS_MS = [1_000, 3_000];
 const SAVE_RETRY_TOAST_ID = "order-save-retry";

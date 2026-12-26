@@ -1,0 +1,5 @@
+# İmza anahtarı ve derleme çıktısı depoya girmez. Anahtarı yedekleyin:
+# kaybolursa yeni sürüm eskisinin üstüne kurulamaz.
+/build/
+*.keystore
+imza.json
