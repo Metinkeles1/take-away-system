@@ -6,6 +6,8 @@
 
   let queue = [];
   let timer = null;
+  // Sipariş listesinin en son geldiği an (sayfa yeni açıldıysa açılış anı).
+  let lastListAt = Date.now();
 
   function key(c) {
     // Aynı yanıt tekrar tekrar gelirse (panel 10 sn'de bir yeniler) tek tut.
@@ -111,9 +113,21 @@
       });
       return;
     }
+    // v0.9: sekme arka plandayken sipariş listesini arka plan betiği çeker.
+    if (d.__ys_bglist__ === true && window === window.top) {
+      sendBg({ type: "ys-bg-list", req: d.req }, (result) => {
+        const err = chrome.runtime.lastError;
+        window.postMessage(
+          { __ys_bglist_result__: true, reqId: d.reqId, result: err ? { error: err.message } : result },
+          "*",
+        );
+      });
+      return;
+    }
     if (d[TAG] !== true) return;
+    if (d.kind !== "ws" && d.status === 200 && /deliveries-web/.test(String(d.url))) lastListAt = Date.now();
     queue.push({ kind: d.kind, url: d.url, method: d.method, status: d.status, body: d.body, at: d.at, page: d.page });
-    if (!timer) timer = setTimeout(flush, 1500);
+    if (!timer) timer = setTimeout(flush, 300);
   });
 
   function sendBg(msg, cb) {
@@ -125,7 +139,8 @@
   }
 
   // ── Otomatik "yola çıktı" (v0.5) ─────────────────────────────────────────
-  // Sadece panelin ana sekmesinde (iframe'lerde değil) 20 sn'de bir sunucuya
+  // Sadece panelin ana sekmesinde (iframe'lerde değil) 20 sn'de bir (yeni
+  // sipariş gidince hemen) sunucuya
   // "gönderilecek iş var mı" diye sorar; işi sayfadaki hook.js'e verir — istek
   // panelin kendi oturumuyla oradan gider.
   if (window === window.top && /(^|\.)yemeksepeti\.com$/.test(location.hostname)) {
@@ -133,11 +148,22 @@
     // yenilendi) 45 sn sonra kilit kendiliğinden düşer; eskiden sonsuza dek
     // kilitli kalıp sayfa yenilenene kadar hiç iş (kabul) almıyordu.
     let busy = 0;
-    const poll = () => {
-      if (busy && Date.now() - busy < 45_000) return;
-      busy = Date.now();
-      sendBg({ type: "ys-dispatch-poll" }, (res) => {
+    let lastPoll = 0;
+    let again = false; // soru sürerken "hemen sor" geldi → bitince bir kez daha
+    const poll = (force) => {
+      if (busy && Date.now() - busy < 45_000) {
+        if (force === true) again = true;
+        return;
+      }
+      if (force !== true && Date.now() - lastPoll < 18_000) return;
+      busy = lastPoll = Date.now();
+      const listAge = Math.round((Date.now() - lastListAt) / 1000);
+      sendBg({ type: "ys-dispatch-poll", listAge }, (res) => {
         busy = 0;
+        if (again) {
+          again = false;
+          setTimeout(() => poll(true), 0);
+        }
         void chrome.runtime.lastError; // arka plan uyuyorsa sessiz geç
         const jobs = Array.isArray(res?.jobs) ? res.jobs : [];
         for (const job of jobs) {
@@ -145,6 +171,18 @@
         }
       });
     };
+    // v0.9: asıl saat arka plan betiğinde (ys-tick). Aşağıdaki interval yalnız
+    // yedek: Chrome gizli sekmede onu dakikada bire düşürür.
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type === "ys-tick") {
+        window.postMessage({ __ys_cmd__: "refresh-list" }, "*");
+        poll();
+        sendResponse({ ok: true });
+      } else if (msg?.type === "ys-poll-now") {
+        poll(true);
+      }
+      return false;
+    });
     setTimeout(poll, 5000);
     setInterval(poll, 20_000);
   }

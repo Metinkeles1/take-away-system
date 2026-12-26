@@ -28,7 +28,7 @@ const STEPS = [
   "Zip'i kasa bilgisayarında kalıcı bir klasöre çıkarın (ör. C:\\YemeksepetiKopru).",
   "Chrome'da chrome://extensions → sağ üstte Geliştirici modu'nu açın.",
   "Paketlenmemiş öğe yükle → zip'ten çıkan \"yemeksepeti-kopru\" klasörünü seçin.",
-  "Yemeksepeti paneline girip sayfayı yenileyin (F5). Panel açık kalsın, bilgisayar uyumasın.",
+  "Yemeksepeti paneline girip sayfayı yenileyin (F5). Sekme açık kalsın; arkada durabilir.",
 ];
 
 // Yemeksepeti partner panelini okuyan Chrome eklentisi — indirme + durum.
@@ -68,7 +68,18 @@ export function YemeksepetiBridgeCard() {
     : !status.configured
       ? "Sunucuda bağlantı anahtarı tanımlı değil (YEMEKSEPETI_INGEST_TOKEN)."
       : status.lastDataAt
-        ? `Son veri: ${formatAgo(status.lastDataAt)} · ${status.orderCount} sipariş kayıtlı`
+        ? [
+            status.alert?.kind === "offline"
+              ? `Eklentiden haber yok (son sinyal ${formatAgo(status.alert.since)})`
+              : status.alert
+                ? `Sipariş listesi alınamıyor (son ${formatAgo(status.alert.since)})`
+                : status.heartbeat && "Eklenti çalışıyor",
+            `son veri ${formatAgo(status.lastDataAt)}`,
+            `${status.orderCount} sipariş kayıtlı`,
+            status.heartbeat?.version && `sürüm ${status.heartbeat.version}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : "Henüz veri gelmedi.";
 
   return (
@@ -79,7 +90,7 @@ export function YemeksepetiBridgeCard() {
       >
         <div className="space-y-2">
           <StatusLine
-            tone={status?.lastDataAt ? "ok" : "idle"}
+            tone={status?.alert ? "bad" : status?.lastDataAt ? "ok" : "idle"}
             onRefresh={() => void load()}
             refreshing={loading}
           >

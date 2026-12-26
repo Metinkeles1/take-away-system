@@ -12,12 +12,15 @@ import {
   type DispatchLogRow,
 } from "@/lib/yemeksepeti/dispatch";
 import { ysFeeRatio, ysMoney, type YsMoney } from "@/lib/yemeksepeti/money";
+import { heartbeatAlert, readHeartbeat, type YsAlert, type YsHeartbeat } from "@/lib/yemeksepeti/heartbeat";
 import { readBillingReport, type BillingReport } from "@/lib/yemeksepeti/billing";
 
 export type YemeksepetiBridgeStatus = {
   configured: boolean; // sunucuda bağlantı anahtarı tanımlı mı
   orderCount: number;
   lastDataAt: string | null; // eklentiden en son veri ne zaman geldi
+  heartbeat: YsHeartbeat | null; // eklentinin son yaşam sinyali
+  alert: YsAlert | null; // sinyal kesildiyse / liste gelmiyorsa
   billing: BillingReport | null; // hakediş otomatik çekme — eklentinin son raporu (v0.8)
 };
 
@@ -26,11 +29,12 @@ export async function getYemeksepetiBridgeStatus(): Promise<YemeksepetiBridgeSta
   const configured = !!process.env.YEMEKSEPETI_INGEST_TOKEN;
   try {
     await connectDB();
-    const [orderCount, lastOrder, lastCapture, billing] = await Promise.all([
+    const [orderCount, lastOrder, lastCapture, billing, heartbeat] = await Promise.all([
       YemeksepetiOrderModel.estimatedDocumentCount(),
       YemeksepetiOrderModel.findOne({}, { lastSeenAt: 1 }).sort({ lastSeenAt: -1 }).lean(),
       YemeksepetiCaptureModel.findOne({}, { createdAt: 1 }).sort({ createdAt: -1 }).lean(),
       readBillingReport().catch(() => null),
+      readHeartbeat(),
     ]);
     const times = [lastOrder?.lastSeenAt, lastCapture?.createdAt]
       .filter((d): d is Date => d instanceof Date)
@@ -39,11 +43,23 @@ export async function getYemeksepetiBridgeStatus(): Promise<YemeksepetiBridgeSta
       configured,
       orderCount,
       lastDataAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
+      heartbeat,
+      alert: heartbeatAlert(heartbeat),
       billing,
     };
   } catch (err) {
     console.warn("[yemeksepeti status]", err);
-    return { configured, orderCount: 0, lastDataAt: null, billing: null };
+    return { configured, orderCount: 0, lastDataAt: null, heartbeat: null, alert: null, billing: null };
+  }
+}
+
+// Her sayfanın üstündeki "Yemeksepeti siparişleri gelmiyor" uyarısı.
+export async function getYemeksepetiAlert(): Promise<YsAlert | null> {
+  try {
+    return heartbeatAlert(await readHeartbeat());
+  } catch (err) {
+    console.warn("[yemeksepeti alert]", err);
+    return null;
   }
 }
 

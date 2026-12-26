@@ -39,8 +39,11 @@ Eklenti simgesine tıklayın:
 - `✗ ... Failed to fetch` → internet yok veya adres hatalı.
 
 ## Günlük kullanım
-- Chrome ve Yemeksepeti paneli sekmesi **açık kalmalı** (pencere küçültülebilir).
-- Bilgisayar **uyku moduna geçmemeli** (Windows → Güç ayarları → Uyku: Hiçbir zaman).
+- Chrome ve Yemeksepeti paneli sekmesi **açık kalmalı** (pencere küçültülebilir, sekme
+  arkada kalabilir). v0.9'dan beri eklenti sekmeyi kendisi uyanık tutar; donan sekmeyi yeniler.
+- Panel sekmesi açıkken eklenti bilgisayarın uykuya geçmesini engeller. Kapağı kapatmak veya
+  elle "Uyku" demek yine uyutur.
+- Eklentiden 3 dk haber gelmezse panelin üstünde kırmızı uyarı çıkar.
 - Chrome açılışta "Geliştirici modu uzantılarını devre dışı bırak" uyarısı gösterebilir:
   **kapat / yoksay** deyin, "devre dışı bırak"a basmayın.
 

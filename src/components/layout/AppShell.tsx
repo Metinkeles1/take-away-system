@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import AppSidebar from "./AppSidebar";
 import PrintAlertBar from "./PrintAlertBar";
+import YemeksepetiAlertBar from "./YemeksepetiAlertBar";
 import IncomingCallCards from "@/components/arama/IncomingCallCards";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </span>
         </header>
 
+        <YemeksepetiAlertBar />
         <PrintAlertBar />
         <IncomingCallCards />
 

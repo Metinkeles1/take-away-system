@@ -377,6 +377,88 @@
     runJob(job).then((result) => window.postMessage({ __ys_result__: true, reqId, result }, "*"));
   });
 
+  // ── Canlı sipariş listesini taze tutma (v0.9) ────────────────────────────
+  // Sekme gizliyken panel listesini dakikada bir yeniler. Arka plan betiği 10
+  // sn'de bir dürter; panelin son listesi 12 sn'den eskiyse AYNI sorgu (GET,
+  // panelin başlıklarıyla) tekrarlanır. Panel kendisi yeniliyorsa hiç istek
+  // atılmaz → toplam istek, sekmenin açık olduğu halden fazla olmaz.
+  const LIST_URL = /^https:\/\/vendor-api-[a-z]+\.me\.restaurant-partners\.com\/api\/\d+\/deliveries-web(\?|$)/;
+  let listReq = null; // { url, names, at }
+  let listVia = null; // tutan yol
+  let listWaitUntil = 0;
+  let refreshing = 0;
+  function noteList(url, method, status, names) {
+    const u = String(url);
+    if (method === "GET" && status === 200 && LIST_URL.test(u)) {
+      listReq = { url: u, names: names || [], at: Date.now() };
+      listWaitUntil = 0;
+    }
+  }
+  function bgList(req) {
+    return new Promise((resolve) => {
+      const reqId = `list-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const done = (r) => {
+        window.removeEventListener("message", onMsg);
+        clearTimeout(t);
+        resolve(r);
+      };
+      const onMsg = (ev) => {
+        if (ev.source !== window || ev.data?.__ys_bglist_result__ !== true || ev.data.reqId !== reqId) return;
+        done(ev.data.result || { error: "boş yanıt" });
+      };
+      const t = setTimeout(() => done({ error: "arka plan yanıt vermedi" }), 20_000);
+      window.addEventListener("message", onMsg);
+      window.postMessage({ __ys_bglist__: true, reqId, req }, "*");
+    });
+  }
+  async function refreshList() {
+    const now = Date.now();
+    if (!listReq || now - listReq.at < 12_000 || now < listWaitUntil) return;
+    if (refreshing && now - refreshing < 45_000) return;
+    refreshing = now;
+    const { url, names } = listReq;
+    const known = headersFor(url);
+    const headers = {};
+    for (const n of names) if (known[n] != null) headers[n] = known[n];
+    try {
+      for (const via of listVia ? [listVia] : ["page", "background"]) {
+        try {
+          let res;
+          if (via === "background") {
+            res = await bgList({ url, headers, panelOrigin: location.origin });
+            if (res.error) throw new Error(res.error);
+          } else {
+            res = await fetchToRes(
+              origFetch(url, { headers, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000) }),
+            );
+          }
+          if (res.status === 200 && looksJson(res.text)) {
+            listVia = via;
+            if (listReq.at < now) listReq.at = Date.now();
+            emit("fetch", url, "GET", 200, res.text);
+            return;
+          }
+        } catch {
+          /* sıradaki yol */
+        }
+      }
+      // Oturum düştü / ağ yok: panel kendi listesini alana dek seyrek dene.
+      listVia = null;
+      listWaitUntil = Date.now() + 30_000;
+    } finally {
+      refreshing = 0;
+    }
+  }
+  window.addEventListener("message", (ev) => {
+    if (ev.source === window && ev.data?.__ys_cmd__ === "refresh-list" && window === window.top) void refreshList();
+  });
+  // Kilit tutan sekmeyi Chrome dondurmaz.
+  try {
+    if (window === window.top) navigator.locks?.request("ys-bridge", { mode: "shared" }, () => new Promise(() => {}))?.catch(() => {});
+  } catch {
+    /* yoksay */
+  }
+
   // ── Hakediş otomatik çekme (v0.8) ────────────────────────────────────────
   // Panelin "geçmiş siparişler" (listOrders) ve "sipariş detayı" (order)
   // sorgularının İÇERİĞİ öğrenilir (başlık değerleri değil) ve eklentinin
@@ -697,6 +779,7 @@
             .clone()
             .text()
             .then((t) => {
+              noteList(url, method, res.status, headerNamesOf(args[1]?.headers ?? req?.headers));
               emit("fetch", url, method, res.status, t);
               learnGql(url, method, args[1]?.body ?? null, t);
               learn(url, method, args[1]?.body, res.status, t, headerNamesOf(args[1]?.headers ?? req?.headers));
@@ -739,6 +822,7 @@
           if (this.responseType === "" || this.responseType === "text") body = this.responseText;
           else if (this.responseType === "json") body = JSON.stringify(this.response);
           else return;
+          noteList(this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", this.status, this.__ys?.h);
           emit("xhr", this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", this.status, body);
           learnGql(this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", reqBody, body);
           learn(this.__ys?.url ?? this.responseURL, this.__ys?.method ?? "GET", reqBody, this.status, body, this.__ys?.h);
