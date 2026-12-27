@@ -1,10 +1,11 @@
 // APK derler: Gradle ve Android Studio gerekmez, yalnız JDK 17+ ve Android SDK
 // (build-tools + platforms) ister.
 //   JAVA_HOME ve ANDROID_HOME tanımlıyken:  node derle.mjs
-// Çıktı: build/arama-yakalayici.apk
+// Çıktı: build/arama-yakalayici.apk ve (panelin içindeyse) public/arama-yakalayici.apk;
+// Ayarlar'daki "Uygulamayı indir" düğmesi ikincisini verir.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,3 +65,8 @@ run(java, [
 ]);
 run(java, ["-jar", join(tools, "lib", "apksigner.jar"), "verify", "--verbose", "build/arama-yakalayici.apk"]);
 console.log("Hazır: build/arama-yakalayici.apk");
+const publicDir = join(root, "..", "..", "public");
+if (existsSync(publicDir)) {
+  copyFileSync(join(out, "arama-yakalayici.apk"), join(publicDir, "arama-yakalayici.apk"));
+  console.log("Ayarlar'dan indirilecek kopya: public/arama-yakalayici.apk");
+}

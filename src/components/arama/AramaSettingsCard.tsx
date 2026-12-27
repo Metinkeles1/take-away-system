@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { RefreshCw, Smartphone, Trash2 } from "lucide-react";
+import { Download, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import { Details, SettingsCard, Switch } from "@/components/settings/ui";
 import { Button } from "@/components/ui/button";
 import { formatPhone, phoneKey } from "@/lib/utils";
@@ -102,9 +102,25 @@ export function AramaSettingsCard() {
             </ul>
           </div>
 
+          <Details title="Uygulamayı telefona kur" open={data.devices.length === 0}>
+            <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+              <li>Bu sayfayı aramaların geldiği Android telefonda açın, uygulamayı indirin.</li>
+              <li>İnen dosyaya dokunun. Telefon sorarsa bu kaynaktan yüklemeye izin verin.</li>
+              <li>Aşağıdan “Telefon bağla” deyin, çıkan adresi ve kodu uygulamaya yazın.</li>
+              <li>Uygulamanın istediği izinleri verin.</li>
+            </ol>
+            <Button asChild>
+              <a href="/arama-yakalayici.apk" download>
+                <Download className="h-4 w-4" />
+                Uygulamayı indir
+              </a>
+            </Button>
+          </Details>
+
           {code ? (
             <div className="rounded-lg bg-muted px-3 py-3">
-              <p>Telefondaki uygulamaya bu kodu yazın:</p>
+              <p>Uygulamaya panel adresini ve kodu yazın:</p>
+              <p className="mt-1 break-all font-medium select-all">{window.location.host}</p>
               <p className="my-1 font-mono text-3xl font-bold tracking-widest">{code}</p>
               <p className="text-xs text-muted-foreground">
                 10 dakika geçerli, bir kez kullanılır. Bağlanınca Yenile’ye basın.

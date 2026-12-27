@@ -9,6 +9,7 @@ Android telefon çalınca arayan numara panele gelir, müşteri kartı çıkar,
 | Yer | Ne yapar | Panele bağlı mı |
 |---|---|---|
 | `extensions/arama-yakalayici/` | Android uygulaması, `node derle.mjs` ile APK | Hayır, yalnız iki HTTP ucu |
+| `public/arama-yakalayici.apk` | Ayarlar'dan indirilen uygulama; `derle.mjs` günceller | Hayır |
 | `src/app/api/arama/*` | Eşleştirme ve gelen arama uçları | Hayır |
 | `src/lib/arama/` | Kayıt, eşleştirme, anlık işaret | Yalnız `bridge.ts` (müşteri/sipariş **okur**) |
 | `src/components/arama/` | Kart, form doldurma, ayar | Yalnız `fillOrder.ts` (sipariş formuna yazar) |
@@ -38,7 +39,7 @@ Ayrıca `src/store/orderStore.ts` içindeki `hasPendingOrderSave` yalnız bu mod
 - **Geçici:** Ayarlar'dan kapat. Uçlar 404 döner, kart çıkmaz, sorgu atılmaz.
 - **Kalıcı:** Yukarıdaki üç satırı, import'larını ve `hasPendingOrderSave`i sil; `src/lib/arama`,
   `src/components/arama`, `src/app/api/arama`, `extensions/arama-yakalayici`
-  klasörlerini sil. İstenirse üç koleksiyon da silinir. Siparişler etkilenmez.
+  klasörlerini ve `public/arama-yakalayici.apk` dosyasını sil. İstenirse üç koleksiyon da silinir. Siparişler etkilenmez.
 - **Ayrı ürün yapmak:** Android klasörünü olduğu gibi taşı. Yeni panel iki HTTP
   ucunu karşılasın; `bridge.ts` ve `fillOrder.ts` o panele göre yeniden yazılır.
 
