@@ -43,6 +43,17 @@ Ayrıca `src/store/orderStore.ts` içindeki `hasPendingOrderSave` yalnız bu mod
 - **Ayrı ürün yapmak:** Android klasörünü olduğu gibi taşı. Yeni panel iki HTTP
   ucunu karşılasın; `bridge.ts` ve `fillOrder.ts` o panele göre yeniden yazılır.
 
+## Arama kaybolmasın diye
+
+- Her arama önce telefonun diskine yazılır (`Calls.java`), sonra gönderilir. Uygulama
+  kapansa da sıra durur; en fazla 1 saat denenir.
+- Gönderim tutmazsa 3 sn'de bir yeniden denenir (`Sender.java`). Bunu Android işi
+  (`SendJob`) yapar: iş sürerken Android uygulamayı uyutmaz.
+- "Arka planda çalışma" izni pil kısıtlamasını kaldırır. Verilmezse Android geciktirebilir.
+- Panel "gönderildi" demeden arama silinmez; aynı kimlik iki kez kaydolmaz.
+- Uygulamadaki "Son aramalar" her aramanın ne olduğunu yazar. Orada hiç yoksa Android
+  aramayı uygulamaya bildirmemiştir (izin, WhatsApp, başka hat).
+
 ## Sınırlar
 
 - WhatsApp aramaları ve gizli numaralar gelmez. iPhone desteklenmez.

@@ -56,8 +56,8 @@ final class Panel {
     static Reply post(String address, String path, String token, JSONObject body) throws IOException {
         HttpURLConnection http = (HttpURLConnection) new URL(address + path).openConnection();
         try {
-            http.setConnectTimeout(8000);
-            http.setReadTimeout(12000);
+            http.setConnectTimeout(5000);
+            http.setReadTimeout(10000);
             http.setInstanceFollowRedirects(false); // anahtar başka adrese taşınmasın
             http.setRequestMethod("POST");
             http.setDoOutput(true);

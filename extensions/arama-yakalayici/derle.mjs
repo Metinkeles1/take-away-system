@@ -9,8 +9,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION_CODE = 1;
-const VERSION_NAME = "1.0";
+const VERSION_CODE = 2;
+const VERSION_NAME = "1.1";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const { JAVA_HOME, ANDROID_HOME } = process.env;

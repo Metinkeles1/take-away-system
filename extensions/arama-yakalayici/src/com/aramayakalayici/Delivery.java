@@ -11,105 +11,45 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
-import android.os.PersistableBundle;
 
-import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.IOException;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
-
 /**
- * Bir aramayı panele ulaştırır. İki yol birlikte başlar: anında gönderim ve
- * Android'in iş kuyruğu. Uygulama arka planda kapatılırsa ya da internet yoksa
- * kuyruk tamamlar. İkisi de aynı kimliği taşır; panel tek kayıt açar.
+ * Aramayı sıraya yazar ve gönderimi iki yoldan başlatır: hemen ve Android'in iş
+ * kuyruğundan. İş çalışırken Android uygulamayı uyutmaz; internet yoksa gelince başlatır.
  */
 final class Delivery {
     private Delivery() {}
 
-    private static final long MAX_AGE_MS = 10 * 60_000;
+    private static final long CARD_MS = 10 * 60_000; // paneldeki kartın ekranda kalma süresi
     private static final String CHANNEL = "arayan";
-    private static final Set<String> finished = new HashSet<>();
 
-    static void start(Context context, String phone) {
+    static String start(Context context, String phone, boolean test) {
         Context app = context.getApplicationContext();
-        PersistableBundle call = new PersistableBundle();
-        call.putString("id", UUID.randomUUID().toString());
-        call.putString("phone", phone);
-        call.putLong("at", System.currentTimeMillis());
+        String id = Calls.add(app, phone, test);
+        resume(app, id.hashCode());
+        return id;
+    }
 
-        JobInfo.Builder job = new JobInfo.Builder(jobId(call), new ComponentName(app, SendJob.class))
+    /** Bekleyen arama varsa göndermeyi (yeniden) başlatır. */
+    static void resume(Context context, int jobId) {
+        Context app = context.getApplicationContext();
+        JobInfo.Builder job = new JobInfo.Builder(jobId, new ComponentName(app, SendJob.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR)
-                .setExtras(call);
+                .setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR);
         if (Build.VERSION.SDK_INT >= 31) job.setExpedited(true);
         JobScheduler scheduler = app.getSystemService(JobScheduler.class);
         scheduler.schedule(job.build());
 
         new Thread(() -> {
-            if (send(app, call, false)) scheduler.cancel(jobId(call));
+            if (Sender.flush(app, 0, () -> false, (call, reply) -> show(app, call, reply))) scheduler.cancel(jobId);
         }).start();
     }
 
-    private static int jobId(PersistableBundle call) {
-        return call.getString("id", "").hashCode();
-    }
-
-    /** true: iş bitti (gönderildi ya da denemenin anlamı kalmadı). false: tekrar denenmeli. */
-    static synchronized boolean send(Context c, PersistableBundle call, boolean test) {
-        String id = call.getString("id", "");
-        String phone = call.getString("phone", "");
-        long age = System.currentTimeMillis() - call.getLong("at");
-        if (finished.contains(id)) return true;
-        String token = Panel.prefs(c).getString("token", null);
-        if (token == null) return true;
-        if (age > MAX_AGE_MS) {
-            finished.add(id);
-            note(c, phone, "gönderilemedi, internet yoktu", false);
-            return true;
-        }
-        try {
-            JSONObject body = new JSONObject()
-                    .put("id", id).put("phone", phone).put("agoMs", Math.max(0, age)).put("test", test);
-            Panel.Reply reply = Panel.post(Panel.address(c), "/api/arama/gelen", token, body);
-            if (reply.ok()) {
-                finished.add(id);
-                note(c, phone, "panele gönderildi", true);
-                show(c, id, phone, reply.body);
-                return true;
-            }
-            if (reply.status >= 500 || reply.status == 429) {
-                note(c, phone, "panel cevap vermedi, tekrar denenecek", false);
-                return false;
-            }
-            finished.add(id);
-            note(c, phone, reason(reply), false);
-            return true;
-        } catch (IOException e) {
-            note(c, phone, "internet yok, tekrar denenecek", false);
-            return false;
-        } catch (JSONException e) {
-            return true;
-        }
-    }
-
-    private static String reason(Panel.Reply reply) {
-        if (reply.status == 401) return "gönderilmedi: telefonun bağlantısı panelden kesilmiş";
-        if ("kapali".equals(reply.body.optString("error"))) return "gönderilmedi: özellik panelde kapalı";
-        return "gönderilmedi (hata " + reply.status + ")";
-    }
-
-    private static void note(Context c, String phone, String text, boolean ok) {
-        Panel.prefs(c).edit()
-                .putLong("lastAt", System.currentTimeMillis())
-                .putString("lastText", phone + " " + text)
-                .putBoolean("lastOk", ok)
-                .apply();
-    }
-
-    private static void show(Context c, String id, String phone, JSONObject reply) {
+    static void show(Context c, JSONObject call, JSONObject reply) {
+        if (System.currentTimeMillis() - call.optLong("at") > CARD_MS) return; // geç giden arama: yalnız geçmişe düşer
+        String id = call.optString("id");
+        String phone = call.optString("phone");
         String path = reply.optString("yol");
         if (!path.startsWith("/")) return;
         NotificationManager manager = c.getSystemService(NotificationManager.class);
@@ -129,7 +69,7 @@ final class Delivery {
                 .setStyle(new Notification.BigTextStyle().bigText(detail + "\nSipariş almak için dokunun"))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setTimeoutAfter(MAX_AGE_MS)
+                .setTimeoutAfter(CARD_MS)
                 .build());
     }
 }

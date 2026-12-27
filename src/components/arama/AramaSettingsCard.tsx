@@ -107,8 +107,11 @@ export function AramaSettingsCard() {
               <li>Bu sayfayı aramaların geldiği Android telefonda açın, uygulamayı indirin.</li>
               <li>İnen dosyaya dokunun. Telefon sorarsa bu kaynaktan yüklemeye izin verin.</li>
               <li>Aşağıdan “Telefon bağla” deyin, çıkan adresi ve kodu uygulamaya yazın.</li>
-              <li>Uygulamanın istediği izinleri verin.</li>
+              <li>Uygulamanın istediği izinleri verin, “Arka planda çalışma” dahil.</li>
             </ol>
+            <p className="text-xs text-muted-foreground">
+              Güncellemek için yeniden indirip üstüne kurun. Telefon bağlı kalır.
+            </p>
             <Button asChild>
               <a href="/arama-yakalayici.apk" download>
                 <Download className="h-4 w-4" />

@@ -3,6 +3,7 @@ package com.aramayakalayici;
 import android.Manifest;
 import android.app.Activity;
 import android.app.role.RoleManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -11,7 +12,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PersistableBundle;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -30,17 +32,18 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 
 /** Tek ekran: durum, kurulum adımları, deneme. */
 public class MainActivity extends Activity {
+    private static final int HISTORY = 15;
     private LinearLayout page;
     private String typedAddress;
     private boolean busy;
     private final SharedPreferences.OnSharedPreferenceChangeListener onChange =
-            (p, key) -> { if ("lastText".equals(key) || "lastAt".equals(key)) runOnUiThread(this::showLast); };
-    private TextView last;
+            (p, key) -> { if (Calls.KEY.equals(key)) runOnUiThread(this::showHistory); };
+    private LinearLayout history;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -59,6 +62,7 @@ public class MainActivity extends Activity {
         super.onResume();
         Panel.prefs(this).registerOnSharedPreferenceChangeListener(onChange);
         render(); // izin ekranından dönünce adımlar güncellensin
+        if (!Calls.waiting(this).isEmpty()) Delivery.resume(this, 1);
     }
 
     @Override
@@ -81,20 +85,25 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS);
     }
 
+    private boolean canStayAwake() {
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+
     // ─── Ekran ──────────────────────────────────────────────────────────────
 
     private void render() {
         page.removeAllViews();
+        history = null;
         boolean connected = Panel.isConnected(this);
         boolean contacts = has(Manifest.permission.READ_CONTACTS);
         boolean ready = connected && canCatch() && contacts;
 
         text(page, getString(R.string.app_name), 26, R.color.ink, true);
+        boolean good = ready && Panel.isOn(this) && canStayAwake();
         String state = !ready ? "Kurulumu tamamlayın"
+                : Panel.isOn(this) && !canStayAwake() ? "Arka plan izni eksik. Bazı aramalar panele gitmeyebilir."
                 : Panel.isOn(this) ? "Hazır. Gelen aramalar panele gidiyor." : "Duraklatıldı. Aramalar gönderilmiyor.";
-        text(page, state, 16, ready && Panel.isOn(this) ? R.color.brand : R.color.warn, true);
-        last = text(page, "", 14, R.color.muted, false);
-        showLast();
+        text(page, state, 16, good ? R.color.brand : R.color.warn, true);
 
         if (ready) {
             Switch toggle = new Switch(this);
@@ -115,20 +124,33 @@ public class MainActivity extends Activity {
                 canCatch(), "İzin ver", this::askRole);
         step("Rehberdeki müşteriler", "Rehberde kayıtlı müşteri aradığında da çalışması için gerekir. Rehber hiçbir yere gönderilmez.",
                 contacts, "İzin ver", () -> ask(Manifest.permission.READ_CONTACTS));
+        step("Arka planda çalışma", "Telefon cebinizdeyken de aramaların gitmesi için pil kısıtlaması kaldırılmalı.",
+                canStayAwake(), "İzin ver", this::askBattery);
         step("Bildirim (isteğe bağlı)", "Arayan bu telefonda da görünür. Dokununca dolu sipariş formu açılır.",
                 canNotify(), "İzin ver", () -> ask(Manifest.permission.POST_NOTIFICATIONS));
-        if (connected) testCard();
+        if (connected) {
+            testCard();
+            history = card();
+            showHistory();
+        }
+        text(page, "Sürüm " + version(), 13, R.color.muted, false);
     }
 
-    private void showLast() {
-        if (last == null) return;
-        SharedPreferences p = Panel.prefs(this);
-        long at = p.getLong("lastAt", 0);
-        last.setVisibility(at == 0 ? View.GONE : View.VISIBLE);
-        if (at == 0) return;
-        last.setText("Son arama " + new SimpleDateFormat("d MMM HH:mm", new Locale("tr")).format(new Date(at))
-                + ": " + p.getString("lastText", ""));
-        last.setTextColor(getColor(p.getBoolean("lastOk", true) ? R.color.muted : R.color.warn));
+    /** Her arama ne oldu: yakalandı mı, panele gitti mi. Sorun ararken ilk bakılacak yer. */
+    private void showHistory() {
+        if (history == null) return;
+        history.removeAllViews();
+        text(history, "Son aramalar", 17, R.color.ink, true);
+        List<JSONObject> calls = Calls.all(this);
+        if (calls.isEmpty()) text(history, "Henüz arama yakalanmadı.", 14, R.color.muted, false);
+        SimpleDateFormat time = new SimpleDateFormat("d MMM HH:mm", new Locale("tr"));
+        for (JSONObject call : calls.subList(0, Math.min(HISTORY, calls.size()))) {
+            text(history, time.format(new Date(call.optLong("at"))) + "  " + call.optString("phone")
+                    + (call.optBoolean("test") ? " (deneme)" : ""), 14, R.color.ink, false);
+            text(history, call.optString("text"), 13,
+                    Calls.SENT.equals(call.optString("state")) ? R.color.brand : R.color.warn, false);
+        }
+        text(history, "Burada hiç görünmeyen aramayı Android uygulamaya bildirmemiştir.", 13, R.color.muted, false);
     }
 
     private void connectCard(boolean connected) {
@@ -163,14 +185,19 @@ public class MainActivity extends Activity {
                 toast("Numarayı eksiksiz yazın");
                 return;
             }
-            PersistableBundle call = new PersistableBundle();
-            call.putString("id", UUID.randomUUID().toString());
-            call.putString("phone", number);
-            call.putLong("at", System.currentTimeMillis());
             work(() -> {
-                Delivery.send(getApplicationContext(), call, true);
-                String result = Panel.prefs(this).getString("lastText", "");
-                return () -> toast(result);
+                String id = Delivery.start(this, number, true); // gerçek aramayla aynı yol
+                String result = "gönderiliyor";
+                for (int i = 0; i < 40; i++) {
+                    for (JSONObject call : Calls.all(this)) {
+                        if (!id.equals(call.optString("id"))) continue;
+                        result = call.optString("text");
+                        if (!Calls.WAITING.equals(call.optString("state"))) i = 40;
+                    }
+                    SystemClock.sleep(250);
+                }
+                String message = result;
+                return () -> toast("Deneme: " + message);
             });
         });
     }
@@ -191,6 +218,24 @@ public class MainActivity extends Activity {
             return;
         }
         startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 1);
+    }
+
+    @SuppressWarnings("BatteryLife")
+    private void askBattery() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "?";
+        }
     }
 
     private void ask(String permission) {

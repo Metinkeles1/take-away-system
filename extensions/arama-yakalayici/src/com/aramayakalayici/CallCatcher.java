@@ -16,6 +16,6 @@ public class CallCatcher extends CallScreeningService {
         if (handle == null || !"tel".equals(handle.getScheme())) return; // gizli numara
         String phone = handle.getSchemeSpecificPart();
         if (phone == null || phone.isEmpty()) return;
-        if (Panel.isConnected(this) && Panel.isOn(this)) Delivery.start(this, phone);
+        if (Panel.isConnected(this) && Panel.isOn(this)) Delivery.start(this, phone, false);
     }
 }

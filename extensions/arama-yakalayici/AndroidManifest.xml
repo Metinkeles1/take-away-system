@@ -7,6 +7,8 @@
     <!-- Android, rehberde kayıtlı numaraların aramasını bu izin yoksa uygulamaya bildirmez. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Pil tasarrufu gönderimi geciktirmesin; kullanıcı uygulamadan onaylar. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"
