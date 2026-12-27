@@ -1,10 +1,12 @@
 "use server";
 
+import { removeApk, saveApk } from "./apk";
 import {
   activeCalls,
   createPairCode,
   getCall,
   handleCall,
+  isEnabled,
   readSettings,
   removeDevice,
   setEnabled,
@@ -41,4 +43,16 @@ export async function createAramaPairCode(): Promise<string | null> {
 
 export async function removeAramaDevice(id: string): Promise<void> {
   await removeDevice(String(id));
+}
+
+/** FormData ile çağrılır: "file" alanında APK. Hata metni ekranda gösterilir. */
+export async function uploadAramaApk(formData: FormData): Promise<{ error?: string }> {
+  if (!(await isEnabled())) return { error: "Önce Arama Yakalayıcı'yı açın" };
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { error: "Dosya seçilmedi" };
+  return saveApk(Buffer.from(await file.arrayBuffer()));
+}
+
+export async function removeAramaApk(): Promise<void> {
+  await removeApk();
 }

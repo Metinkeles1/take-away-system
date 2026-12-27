@@ -42,8 +42,15 @@ export interface ActiveCalls {
   calls: IncomingCall[];
 }
 
+/** Panelden indirilebilen Android uygulaması. */
+export interface AramaApp {
+  size: number;
+  uploadedAt: string;
+}
+
 export interface AramaSettings {
   enabled: boolean;
+  app: AramaApp | null;
   devices: { id: string; name: string; lastSeenAt: string | null }[];
   recent: { id: string; phone: string; at: string; test: boolean }[];
 }

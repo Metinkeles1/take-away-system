@@ -12,6 +12,7 @@ import {
   removeAramaDevice,
   setAramaEnabled,
 } from "@/lib/arama/actions";
+import { AppDownload } from "./AppDownload";
 import { SETTINGS_EVENT, type AramaSettings } from "@/lib/arama/types";
 
 const when = (iso: string) =>
@@ -69,6 +70,8 @@ export function AramaSettingsCard() {
     >
       {data?.enabled && (
         <>
+          <AppDownload app={data.app} onChanged={load} />
+
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="font-medium">Bağlı telefonlar</p>

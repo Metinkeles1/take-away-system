@@ -28,6 +28,15 @@ export interface CallDoc {
   handledAt?: Date;
 }
 
+/** İndirilebilir Android uygulaması; signer ilk yüklemede sabitlenir (bkz. apk.ts). */
+export interface AppFileDoc {
+  key: string;
+  signer: string;
+  file?: Buffer;
+  size?: number;
+  uploadedAt?: Date;
+}
+
 const SettingSchema = new Schema<CallSettingDoc>(
   {
     key: { type: String, required: true, unique: true },
@@ -64,9 +73,21 @@ const CallSchema = new Schema<CallDoc>(
 // Arama kayıtları 30 gün sonra kendiliğinden silinir.
 CallSchema.index({ at: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
 
+const AppFileSchema = new Schema<AppFileDoc>(
+  {
+    key: { type: String, required: true, unique: true },
+    signer: { type: String, required: true },
+    file: Buffer,
+    size: Number,
+    uploadedAt: Date,
+  },
+  { ...base, collection: "arama_apk" },
+);
+
 const get = <T>(name: string, schema: Schema<T>) =>
   (mongoose.models[name] as mongoose.Model<T>) ?? mongoose.model<T>(name, schema);
 
 export const CallSetting = get("AramaAyar", SettingSchema);
 export const CallDevice = get("AramaCihaz", DeviceSchema);
 export const Call = get("AramaKayit", CallSchema);
+export const AppFile = get("AramaApk", AppFileSchema);

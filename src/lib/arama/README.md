@@ -13,8 +13,19 @@ Android telefon çalınca arayan numara panele gelir, müşteri kartı çıkar,
 | `src/lib/arama/` | Kayıt, eşleştirme, anlık işaret | Yalnız `bridge.ts` (müşteri/sipariş **okur**) |
 | `src/components/arama/` | Kart, form doldurma, ayar | Yalnız `fillOrder.ts` (sipariş formuna yazar) |
 
-Kendi koleksiyonları: `arama_ayar`, `arama_cihaz`, `arama_kayit` (30 günde silinir).
+Kendi koleksiyonları: `arama_ayar`, `arama_cihaz`, `arama_kayit` (30 günde silinir),
+`arama_apk`.
 Panelin hiçbir koleksiyonuna alan eklenmez. Özellik ilk kez açılana kadar bunlar oluşmaz.
+
+## Uygulamayı dağıtmak
+
+Ayarlar → Arama Yakalayıcı → **Android uygulaması**: APK yüklenir, telefondan
+indirilir, yenisiyle değiştirilir veya kaldırılır. Dosya `arama_apk`
+koleksiyonunda durur, `GET /api/arama/apk` ile iner (özellik kapalıyken 404).
+
+İlk yüklenen APK'nın imzası sabitlenir; başka anahtarla imzalanan dosya
+reddedilir (`src/lib/arama/apk.ts`). İmza anahtarı kaybolur da yenisiyle
+devam edilecekse `arama_apk` koleksiyonu elle silinir.
 
 ## Sipariş girilirken arama gelirse
 
@@ -38,7 +49,7 @@ Ayrıca `src/store/orderStore.ts` içindeki `hasPendingOrderSave` yalnız bu mod
 - **Geçici:** Ayarlar'dan kapat. Uçlar 404 döner, kart çıkmaz, sorgu atılmaz.
 - **Kalıcı:** Yukarıdaki üç satırı, import'larını ve `hasPendingOrderSave`i sil; `src/lib/arama`,
   `src/components/arama`, `src/app/api/arama`, `extensions/arama-yakalayici`
-  klasörlerini sil. İstenirse üç koleksiyon da silinir. Siparişler etkilenmez.
+  klasörlerini sil. İstenirse dört koleksiyon da silinir. Siparişler etkilenmez.
 - **Ayrı ürün yapmak:** Android klasörünü olduğu gibi taşı. Yeni panel iki HTTP
   ucunu karşılasın; `bridge.ts` ve `fillOrder.ts` o panele göre yeniden yazılır.
 

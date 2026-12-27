@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { connectDB } from "@/lib/mongodb";
 import { toLocalPhone } from "@/lib/utils";
+import { apkInfo } from "./apk";
 import { lookupCaller } from "./bridge";
 import { Call, CallDevice, CallSetting, type CallDeviceDoc } from "./models";
 import { signalChanged } from "./signal";
@@ -188,12 +189,14 @@ export async function handleCall(id: string): Promise<void> {
 
 export async function readSettings(): Promise<AramaSettings> {
   const enabled = await isEnabled();
-  const [devices, recent] = await Promise.all([
+  const [app, devices, recent] = await Promise.all([
+    apkInfo(),
     CallDevice.find().sort({ lastSeenAt: -1 }).lean(),
     Call.find().sort({ at: -1 }).limit(8).lean(),
   ]);
   return {
     enabled,
+    app,
     devices: devices.map((d) => ({
       id: d.id,
       name: d.name,
