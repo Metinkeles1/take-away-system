@@ -8,6 +8,7 @@ import {
 } from "@/actions/komutaOverview";
 import { getDashboardInsights } from "@/actions/dashboardInsights";
 import { getCourierPerformance, getProductPerformance } from "@/actions/komutaPerformance";
+import { getKomutaFollowUp } from "@/actions/komutaFollowUp";
 import { getKomutaGrowth } from "@/actions/komutaGrowth";
 import { getMonthlyTarget } from "@/actions/settings";
 import { getTrendyolLoyalty } from "@/actions/trendyolArchive";
@@ -27,6 +28,7 @@ const QUERIES = {
   customers: getKomutaCustomers,
   productPerf: getProductPerformance,
   courierPerf: getCourierPerformance,
+  followUp: getKomutaFollowUp,
   growth: getKomutaGrowth,
   tyLoyalty: getTrendyolLoyalty,
   tyAccounts: getTrendyolAccountOptions,

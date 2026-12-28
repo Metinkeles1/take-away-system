@@ -1,22 +1,25 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Bike, Package } from "lucide-react";
+import { Bike, ClipboardCheck, Package } from "lucide-react";
 
 import { type DashboardPeriod } from "@/lib/dashboardPeriods";
 import { type OrderSource } from "@/types";
 import { Segmented } from "../KomutaUI";
 import { ProductPerformance } from "./ProductPerformance";
 import { CourierPerformance } from "./CourierPerformance";
+import { FollowUp } from "./FollowUp";
 
-export type PerfView = "urun" | "kurye";
+export type PerfView = "urun" | "kurye" | "takip";
 
 const VIEWS: { id: PerfView; label: string; icon: React.ElementType }[] = [
   { id: "urun", label: "Ürünler", icon: Package },
   { id: "kurye", label: "Kuryeler", icon: Bike },
+  { id: "takip", label: "Takip", icon: ClipboardCheck },
 ];
 
-// Komuta › Performans: ürün satış hareketi + kurye teslim süreleri. Görünüm
+// Komuta › Performans: ürün satış hareketi + kurye teslim süreleri +
+// takip (pinlenmemiş siparişler, açılan açık hesaplar). Görünüm
 // adreste (?g=kurye) — Genel Bakış'taki "Dikkat" şeridi doğrudan açabilsin.
 export function KomutaPerformancePanel({
   period,
@@ -29,12 +32,13 @@ export function KomutaPerformancePanel({
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
-  const view: PerfView = params.get("g") === "kurye" ? "kurye" : "urun";
+  const g = params.get("g");
+  const view: PerfView = g === "kurye" || g === "takip" ? g : "urun";
 
   const setView = (v: PerfView) => {
     const next = new URLSearchParams(params.toString());
-    if (v === "kurye") next.set("g", "kurye");
-    else next.delete("g");
+    if (v === "urun") next.delete("g");
+    else next.set("g", v);
     const qs = next.toString();
     window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
   };
@@ -44,6 +48,8 @@ export function KomutaPerformancePanel({
       <Segmented ariaLabel="Performans görünümü" value={view} onChange={setView} options={VIEWS} className="self-start" />
       {view === "urun" ? (
         <ProductPerformance period={period} channel={channel} dayOffset={dayOffset} />
+      ) : view === "takip" ? (
+        <FollowUp period={period} dayOffset={dayOffset} />
       ) : (
         <CourierPerformance period={period} channel={channel} dayOffset={dayOffset} />
       )}

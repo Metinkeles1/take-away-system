@@ -89,6 +89,7 @@ import {
 } from "@/lib/utils";
 import { TrendyolAccountBadge } from "@/components/orders/TrendyolAccountBadge";
 import { LocationPicker, type LatLng } from "@/components/kurye/LocationPicker";
+import { PinReminderSheet } from "@/components/kurye/PinReminderSheet";
 import { PoolMapSelect } from "@/components/kurye/PoolMapSelect";
 import { PortionBadge } from "@/components/orders/PortionBadge";
 import { ItemOptionChips } from "@/components/orders/ItemOptionChips";
@@ -338,6 +339,22 @@ async function claimManySplit(list: Order[], courier: string): Promise<boolean> 
   return results.every((r) => r.ok);
 }
 
+// Mesajı hazır WhatsApp'ı açar. whatsapp:// işletim sistemine devredilir; sayfa
+// boşalmaz, yeni sekme açılmaz → kurye listesinde kalırız.
+function openWhatsApp(url: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// Teslim edilen ama pini olmayan sipariş için uyarı penceresinin verisi.
+// at: teslim anı — kurye kapıdan ayrıldıysa GPS otomatik kaydedilmez.
+type PinPrompt = { order: Order; waUrl: string; center: LatLng; at: number; saved: boolean };
+
+const PIN_AT_DOOR_MS = 3 * 60_000;
+
 // IBAN'ı 4'erli gruplayarak okunur biçimde gösterir (TR00 0000 ...). Sadece görsel.
 function formatIban(iban: string): string {
   return iban.replace(/(.{4})/g, "$1 ").trim();
@@ -566,6 +583,8 @@ export default function KuryePage() {
   const [pickerOrder, setPickerOrder] = useState<Order | null>(null);
   const [pickerCenter, setPickerCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [pickerSaving, setPickerSaving] = useState(false);
+  // Teslimden sonra "konum pinlenmedi" uyarısı (pinsiz kendi siparişlerimiz).
+  const [pinPrompt, setPinPrompt] = useState<PinPrompt | null>(null);
   // Havuzdan haritayla toplu seçim (üstlenme) ekranı açık mı.
   const [poolMapOpen, setPoolMapOpen] = useState(false);
   // Teslimat haritası: bu sefer götürülecek partiyi seçip rota al (üstlenme yok).
@@ -961,11 +980,7 @@ export default function KuryePage() {
         setTrendyolOrders((prev) => prev.filter((x) => x.id !== o.id));
         setConfirming(false);
         setSettleDebt(false);
-        const a = document.createElement("a");
-        a.href = waUrl;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        openWhatsApp(waUrl);
       } catch (err) {
         setDeliverError(
           err instanceof Error ? err.message : "Teslim kaydedilemedi.",
@@ -999,17 +1014,20 @@ export default function KuryePage() {
         throw new Error(data?.error || "Teslim güncellenemedi");
       }
       if (!payWorkers.current.has(o.id)) unsavedPay.current.delete(o.id);
-      // Yazma onaylandı → listeden düş ve WhatsApp UYGULAMASINI aç.
+      // Yazma onaylandı → listeden düş ve WhatsApp UYGULAMASINI aç. Pin yoksa
+      // önce uyarı: WhatsApp açılınca kurye bu ekrana dönmeden kapıdan ayrılıyor.
       setOrders((prev) => prev.filter((x) => x.id !== o.id));
       setConfirming(false);
       setSettleDebt(false);
-      // whatsapp:// özel protokolü işletim sistemine devredilir; sayfa boşalmaz,
-      // yeni sekme açılmaz → kurye listesinde kalırız, mesaj hazır gelir.
-      const a = document.createElement("a");
-      a.href = waUrl;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      if (o.customer.geo) openWhatsApp(waUrl);
+      else
+        setPinPrompt({
+          order: o,
+          waUrl,
+          center: knownCenter(o) ?? DEFAULT_MAP_CENTER,
+          at: Date.now(),
+          saved: false,
+        });
     } catch (err) {
       // Yazma başarısız: sipariş listede kalsın, kurye tekrar denesin.
       setDeliverError(
@@ -1328,7 +1346,8 @@ export default function KuryePage() {
   // Hibrit "Konumu Pinle": önce GPS dene. İYİ doğruluk gelirse otomatik kaydet
   // (harita yok). GPS yok / düşük doğruluk olursa haritada elle işaretlemeye düş —
   // yanlış/uzak pin asla sessizce kaydedilmez.
-  const handlePin = async (o: Order) => {
+  // fallbackCenter: GPS alınamazsa haritanın açılacağı yer.
+  const handlePin = async (o: Order, fallbackCenter?: LatLng) => {
     setPinningId(o.id);
     clearPinError(o.id);
     const res = await getPosition();
@@ -1339,7 +1358,7 @@ export default function KuryePage() {
       res.geo.accuracy != null &&
       res.geo.accuracy <= PIN_ACCURACY_WARN
     ) {
-      await persistPin(o, res.geo); // iyi GPS → tek dokunuş, otomatik
+      if (await persistPin(o, res.geo)) finishPinPrompt(o); // iyi GPS → tek dokunuş
       return;
     }
 
@@ -1352,8 +1371,30 @@ export default function KuryePage() {
     }
     const center: LatLng = res.ok
       ? { lat: res.geo.lat, lng: res.geo.lng }
-      : (knownCenter(o) ?? DEFAULT_MAP_CENTER);
+      : (fallbackCenter ?? knownCenter(o) ?? DEFAULT_MAP_CENTER);
     openMap(o, center);
+  };
+
+  // Uyarıdaki pin kaydedildi → WhatsApp'a geç. GPS beklenirken dokunuşun izni
+  // dolduysa tarayıcı uygulamayı açtırmaz; o zaman pencere WhatsApp düğmesi gösterir.
+  const finishPinPrompt = (o: Order) => {
+    if (pinPrompt?.order.id !== o.id) return;
+    if (navigator.userActivation?.isActive) closePinPrompt();
+    else setPinPrompt({ ...pinPrompt, saved: true });
+  };
+
+  const closePinPrompt = () => {
+    if (!pinPrompt) return;
+    openWhatsApp(pinPrompt.waUrl);
+    setPinPrompt(null);
+  };
+
+  // Teslimden hemen sonra GPS güvenilir; geç basıldıysa kurye yoldadır, yanlış
+  // yer kaydedilmesin diye harita açılır ve doğru noktayı kendisi işaretler.
+  const pinFromPrompt = () => {
+    if (!pinPrompt) return;
+    if (Date.now() - pinPrompt.at > PIN_AT_DOOR_MS) openMap(pinPrompt.order, pinPrompt.center);
+    else void handlePin(pinPrompt.order, pinPrompt.center);
   };
 
   // Haritayı aç (hem otomatik fallback hem "haritadan seç" linki kullanır).
@@ -1381,7 +1422,9 @@ export default function KuryePage() {
     setPickerSaving(true);
     const ok = await persistPin(o, { lat: geo.lat, lng: geo.lng });
     setPickerSaving(false);
-    if (ok) setPickerOrder(null);
+    if (!ok) return;
+    setPickerOrder(null);
+    finishPinPrompt(o);
   };
 
   // ─── Kimlik kapısı ─────────────────────────────────────────────────────────
@@ -2003,6 +2046,18 @@ export default function KuryePage() {
             )}
           </div>
         </div>
+      )}
+
+      {pinPrompt && (
+        <PinReminderSheet
+          address={fullAddress(pinPrompt.order)}
+          saved={pinPrompt.saved}
+          pinning={pinningId === pinPrompt.order.id}
+          error={pinErrors[pinPrompt.order.id]}
+          onPin={pinFromPrompt}
+          onPickOnMap={() => openMap(pinPrompt.order, pinPrompt.center)}
+          onClose={closePinPrompt}
+        />
       )}
 
       {/* Manuel konum seçici (hibrit fallback + "haritadan seç") */}
