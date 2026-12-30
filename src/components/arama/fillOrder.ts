@@ -1,11 +1,23 @@
 "use client";
 
-import { hasPendingOrderSave, useOrderStore } from "@/store/orderStore";
+import { toast } from "sonner";
+import { orderSave, useOrderStore } from "@/store/orderStore";
+import {
+  hasContent,
+  isFormSaving,
+  parkCurrent,
+  parkedOrders,
+  phoneDigits,
+  restoreParked,
+} from "@/store/parkedOrders";
 import type { CallFill, IncomingCall } from "@/lib/arama/types";
-import type { OrderDraft } from "@/types";
-import { createLocalList } from "./localList";
 
 // EKRAN KÖPRÜSÜ: modülün sipariş formuna dokunduğu tek yer.
+
+export { isFormSaving, parkCurrent };
+
+/** "Yarım kalan siparişe dönüldü" uyarısı; arayan için form değişince kapanır. */
+export const RESTORED_TOAST_ID = "yarim-siparis";
 
 export function toFill({ phone, caller }: IncomingCall): CallFill {
   return {
@@ -15,11 +27,6 @@ export function toFill({ phone, caller }: IncomingCall): CallFill {
     addressId: caller.addressId,
   };
 }
-
-const digits = (s?: string) => (s ?? "").replace(/\D/g, "").slice(-10);
-
-const hasContent = (d: OrderDraft) =>
-  d.items.length > 0 || !!d.customer.phone?.trim() || !!d.customer.address?.trim();
 
 // ─── Formun durumu ──────────────────────────────────────────────────────────
 
@@ -35,19 +42,9 @@ export interface FormState {
 export function useFormState(): FormState {
   const busy = useOrderStore((s) => !!s.editingOrderId || hasContent(s.draft));
   const editing = useOrderStore((s) => !!s.editingOrderId);
-  const phone = useOrderStore((s) => digits(s.draft.customer.phone));
+  const phone = useOrderStore((s) => phoneDigits(s.draft.customer.phone));
   const address = useOrderStore((s) => s.draft.customer.address?.trim() ?? "");
   return { busy, editing, phone: phone.length === 10 ? phone : "", address };
-}
-
-/**
- * Formdaki sipariş kaydediliyor, kaydı belirsiz kaldı ya da kaydedildi ve fişi
- * basılıyor. Bu sırada bekletilirse aynı sipariş ikinci kez kaydolabilir.
- */
-export function isFormSaving(): boolean {
-  const { draft, orders } = useOrderStore.getState();
-  if (hasPendingOrderSave()) return true;
-  return draft.items.length > 0 && orders.some((o) => o.items === draft.items);
 }
 
 // ─── Müşteriyi yazma ────────────────────────────────────────────────────────
@@ -65,86 +62,74 @@ export function fillDraft(fill: CallFill): string {
   return "Numara forma yazıldı, adresi kontrol edin";
 }
 
-/** Boş form açıp müşteriyi yazar. */
-export function startNewOrder(fill: CallFill): string {
-  useOrderStore.getState().resetDraft();
+/** Arayanı girilmekte olan siparişe yazar; yanlış basıldıysa "Geri al". */
+export function attachToDraft(fill: CallFill): boolean {
+  // Belki kaydolmuş siparişin müşterisi değişirse sunucudaki kayıt da değişirdi.
+  if (orderSave.unsaved()) {
+    toast.error("Formdaki siparişin kaydı belirsiz, müşterisi değiştirilemez", {
+      description: "Önce onu tamamlayın ya da “Beklet, yeni sipariş aç” deyin.",
+    });
+    return false;
+  }
+  const { customer, updateSavedAddress } = useOrderStore.getState().draft;
+  toast.success(fillDraft(fill), {
+    duration: 10_000,
+    action: {
+      label: "Geri al",
+      onClick: () => {
+        const { draft } = useOrderStore.getState();
+        // Bu arada başka siparişe geçildiyse ona dokunma.
+        if (draft.customer.phone !== fill.phone || isFormSaving()) return;
+        useOrderStore.setState({ draft: { ...draft, customer, updateSavedAddress } });
+      },
+    },
+  });
+  return true;
+}
+
+/**
+ * Arayan için form açar. Formdaki sipariş silinmez, bekleyenlere alınır; arayanın
+ * yarım kalmış siparişi varsa boş form yerine o gelir. null: form değiştirilemedi.
+ */
+export function startNewOrder(fill: CallFill): string | null {
+  const phone = phoneDigits(fill.phone);
+  const same = (p?: string) => phone.length === 10 && phoneDigits(p) === phone;
+  const { draft, editingOrderId, resetDraft } = useOrderStore.getState();
+  if (!editingOrderId) {
+    if (same(draft.customer.phone)) return "Bu müşterinin siparişi zaten formda";
+    if (hasContent(draft) && (isFormSaving() || !parkCurrent())) return null;
+  }
+  toast.dismiss(RESTORED_TOAST_ID);
+  const waiting = parkedOrders.get().findLast((p) => same(p.draft.customer.phone));
+  if (waiting) {
+    restoreParked(waiting);
+    if (!waiting.draft.customer.address?.trim()) fillDraft(fill);
+    return "Müşterinin yarım kalan siparişine dönüldü";
+  }
+  resetDraft();
   return fillDraft(fill);
 }
 
-// ─── Bekletilen siparişler (bu cihazda) ─────────────────────────────────────
-
-export interface ParkedOrder {
-  id: string;
-  at: number;
-  draft: OrderDraft;
+export function openFor(fill: CallFill): boolean {
+  const done = startNewOrder(fill);
+  if (done) toast.success(done);
+  else toast.error("Formdaki sipariş bekletilemedi", { description: "Önce onu tamamlayın." });
+  return done !== null;
 }
 
-export const parkedOrders = createLocalList<ParkedOrder>("arama:bekleyen-siparis");
+// ─── Sayfa geçişinde bekleyen arayan ────────────────────────────────────────
+// Yeni sipariş ekranı açılırken formu kendisi hazırlar; arayan burada bekler,
+// CallPrefill ekran hazır olunca yazar.
+// Ekran bir dakika içinde açılmadıysa vazgeçilmiştir; sonraki siparişe yazılmasın.
+const PENDING_TTL_MS = 60_000;
+let pending: { fill: CallFill; at: number } | null = null;
 
-function park(draft: OrderDraft): boolean {
-  return parkedOrders.set([...parkedOrders.get(), { id: crypto.randomUUID(), at: Date.now(), draft }]);
+export function setPendingFill(fill: CallFill): void {
+  pending = { fill, at: Date.now() };
 }
 
-/** Formdaki siparişi saklar. false: saklanamadı, forma dokunulmamalı. */
-export function parkCurrent(): boolean {
-  const { draft, editingOrderId } = useOrderStore.getState();
-  if (editingOrderId) return false;
-  return !hasContent(draft) || park(draft);
-}
-
-export function dropParked(id: string): void {
-  parkedOrders.set(parkedOrders.get().filter((p) => p.id !== id));
-}
-
-export function restoreParked(order: ParkedOrder): string {
-  useOrderStore.setState({ draft: order.draft, editingOrderId: null, editingPayment: null });
-  dropParked(order.id);
-  return "Bekleyen siparişe dönüldü";
-}
-
-// ─── Telefondaki bildirim açık sekmeyi yeniden yüklerse ─────────────────────
-// Yarım sipariş sayfayla birlikte silinirdi: çıkarken sekmeye yazılır, sayfa
-// bildirimden açıldıysa bekleyenlere alınır (bkz. CallPrefill).
-const RESCUE_KEY = "arama:cikarken";
-const RESCUE_TTL_MS = 60_000;
-
-export function saveForRescue(): void {
-  const { draft, editingOrderId } = useOrderStore.getState();
-  if (editingOrderId || !hasContent(draft) || isFormSaving()) return;
-  try {
-    sessionStorage.setItem(RESCUE_KEY, JSON.stringify({ at: Date.now(), draft }));
-  } catch {
-    // saklanamadı: bugünkü davranış, sayfa yenilenince form boşalır
-  }
-}
-
-export function takeRescued(parkIt: boolean): boolean {
-  try {
-    const raw = sessionStorage.getItem(RESCUE_KEY);
-    sessionStorage.removeItem(RESCUE_KEY);
-    if (!raw || !parkIt) return false;
-    const { at, draft } = JSON.parse(raw) as { at: number; draft: OrderDraft };
-    return Date.now() - at < RESCUE_TTL_MS && park(draft);
-  } catch {
-    return false;
-  }
-}
-
-// ─── Sayfa geçişinde bekleyen iş ────────────────────────────────────────────
-// Yeni sipariş ekranı açılırken taslağı sıfırlar; bu yüzden form işlemi burada
-// bekler ve CallPrefill sıfırlamadan sonra çalıştırır.
-type FormWork = () => string;
-let pending: FormWork | null = null;
-
-export function setPendingWork(work: FormWork): void {
-  pending = work;
-}
-
-export function takePendingWork(): FormWork | null {
-  const work = pending;
-  // Hemen silinmez: geliştirme modunda React effect'i art arda iki kez çalıştırır.
-  setTimeout(() => {
-    if (pending === work) pending = null;
-  }, 0);
-  return work;
+export function takePendingFill(): CallFill | null {
+  const p = pending;
+  pending = null;
+  return p && Date.now() - p.at < PENDING_TTL_MS ? p.fill : null;
 }

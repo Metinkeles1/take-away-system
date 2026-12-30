@@ -6,6 +6,7 @@ import { Menu } from "lucide-react";
 import AppSidebar from "./AppSidebar";
 import PrintAlertBar from "./PrintAlertBar";
 import YemeksepetiAlertBar from "./YemeksepetiAlertBar";
+import { ParkedOrdersBar } from "@/components/orders/ParkedOrdersBar";
 import IncomingCallCards from "@/components/arama/IncomingCallCards";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <YemeksepetiAlertBar />
         <PrintAlertBar />
+        <ParkedOrdersBar />
         <IncomingCallCards />
 
         {/* Alt boşluk yok: sabit alt çubuğu olan sayfalar kendi payını bırakır. */}

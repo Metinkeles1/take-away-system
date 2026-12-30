@@ -87,11 +87,39 @@ function clearLoadRetry() {
 // gider → çift sipariş oluşmaz. sent: İLK gönderilen içerik — sunucuda
 // kayıtlı olabilecek en eski hal; taslak ondan farklıysa kayıt güncellenir.
 // changed: bir kez farklı içerik gönderildiyse artık hep güncelleme istenir.
-let unsavedOrder: { id: string; orderNumber: number; sent: string; changed: boolean } | null = null;
+export interface UnsavedOrder {
+  id: string;
+  orderNumber: number;
+  sent: string;
+  changed: boolean;
+}
+let unsavedOrder: UnsavedOrder | null = null;
+let sendingId: string | null = null; // formdaki siparişin isteği şu an yolda
+let savedId: string | null = null; // formdaki sipariş kaydedildi (fişi basılıyor)
 
-// Taslağın kaydı sürüyor ya da sonucu belirsiz. Bu sırada taslak başka yere
-// taşınırsa kimliği kaybolur ve sipariş iki kez kaydolabilir (bkz. components/arama).
-export const hasPendingOrderSave = (): boolean => unsavedOrder !== null;
+function clearSaveState() {
+  unsavedOrder = null;
+  sendingId = null;
+  savedId = null;
+}
+
+/** Kayıt başarısız oldu ama form o arada başka siparişe geçmişti. */
+export class DetachedSaveError extends Error {
+  constructor(message: string, readonly draft: OrderDraft, readonly save: UnsavedOrder) {
+    super(message);
+  }
+}
+
+// Formdaki siparişin kayıt durumu. Taslak başka yere taşınırken unsaved da onunla
+// gitmeli; yoksa sipariş yeni kimlikle iki kez kaydolabilir (bkz. parkedOrders).
+export const orderSave = {
+  unsaved: () => unsavedOrder,
+  isSending: () => sendingId !== null,
+  savedId: () => savedId,
+  adopt: (save: UnsavedOrder | null) => {
+    unsavedOrder = save;
+  },
+};
 
 // Sipariş yazımı: bağlantı koparsa iki kez daha dener (istekler tekrara dayanıklı).
 const SAVE_RETRY_DELAYS_MS = [1_000, 3_000];
@@ -468,18 +496,29 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
     if (unsavedOrder) {
       order = { ...order, id: unsavedOrder.id, orderNumber: unsavedOrder.orderNumber };
     }
-    unsavedOrder = {
+    const save: UnsavedOrder = {
       id: order.id,
       orderNumber: order.orderNumber,
       sent: unsavedOrder?.sent ?? sent,
       changed: replaceExisting,
     };
+    unsavedOrder = save;
+    sendingId = order.id;
 
     type CreateResult = PostResult & { geo?: CustomerInfo["geo"] };
     const body = { order, updateSavedAddress: draft.updateSavedAddress, replaceExisting };
     const result: CreateResult = await postWithRetry<CreateResult>("/api/orders/create", body);
-    if (!result.ok) throw new Error(result.error ?? "Sipariş kaydedilemedi");
-    unsavedOrder = null;
+    // Beklerken form başka siparişe geçtiyse onun durumuna dokunma.
+    const inForm = unsavedOrder === save;
+    if (inForm) sendingId = null;
+    if (!result.ok) {
+      const message = result.error ?? "Sipariş kaydedilemedi";
+      throw inForm ? new Error(message) : new DetachedSaveError(message, draft, save);
+    }
+    if (inForm) {
+      unsavedOrder = null;
+      savedId = order.id;
+    }
     // Kayıtlı adres pini varsa sipariş ilk anda pinli görünsün
     if (result.geo && !order.customer.geo) {
       order = { ...order, customer: { ...order.customer, geo: result.geo } };
@@ -497,12 +536,13 @@ export const useOrderStore = create<OrderStore>()((set, get) => ({
 
   // ── Taslağı sıfırla ────────────────────────────────────────────────────
   resetDraft: () => {
-    unsavedOrder = null;
+    clearSaveState();
     set({ draft: initialDraft, editingOrderId: null, editingPayment: null });
   },
 
   // ── Düzenleme için mevcut siparişi draft'a yükle ───────────────────────
   loadOrderForEdit: (order) => {
+    clearSaveState();
     set({
       editingOrderId: order.id,
       editingPayment: order.payment,

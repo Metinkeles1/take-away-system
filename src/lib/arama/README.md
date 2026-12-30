@@ -10,7 +10,7 @@ Android telefon çalınca arayan numara panele gelir, müşteri kartı çıkar,
 |---|---|---|
 | `extensions/arama-yakalayici/` | Android uygulaması, `node derle.mjs` ile APK | Hayır, yalnız iki HTTP ucu |
 | `public/arama-yakalayici.apk` | Ayarlar'dan indirilen uygulama; `derle.mjs` günceller | Hayır |
-| `src/app/api/arama/*` | Eşleştirme ve gelen arama uçları | Hayır |
+| `src/app/api/arama/*` | Eşleştirme, gelen arama ve kart uçları (kart server action değil: sayfa geçişini bekletirdi) | Hayır |
 | `src/lib/arama/` | Kayıt, eşleştirme, anlık işaret | Yalnız `bridge.ts` (müşteri/sipariş **okur**) |
 | `src/components/arama/` | Kart, form doldurma, ayar | Yalnız `fillOrder.ts` (sipariş formuna yazar) |
 
@@ -21,9 +21,11 @@ Panelin hiçbir koleksiyonuna alan eklenmez. Özellik ilk kez açılana kadar bu
 
 - Form doluyken büyük kart çıkmaz, formu kapatmayan ince "Sırada" şeridi çıkar.
   Sıradaki arama kapatılana kadar durur (en fazla 12 saat); form boşalınca karta döner.
-- **Beklet, yeni sipariş aç:** yarım sipariş bu cihazda (localStorage) saklanır,
-  "Bekleyen" şeridinden geri dönülür. Dönerken formda başka sipariş varsa o bekletilir.
-- **Bu siparişin müşterisi:** arayan, girilmekte olan siparişe yazılır; sepet kalır.
+- **Beklet, yeni sipariş aç:** yarım sipariş "Bekleyen" şeridine alınır. Bu liste panelin
+  kendisinindir (`src/store/parkedOrders.ts`), modül kaldırılsa da çalışır.
+- Başka sayfadayken "Sipariş al" denirse yarım sipariş silinmez, bekleyenlerde kalır.
+  Arayanın kendi yarım siparişi varsa boş form yerine o açılır.
+- **Bu siparişin müşterisi:** arayan, girilmekte olan siparişe yazılır; sepet kalır, "Geri al" ile eski müşteri döner.
 - Sipariş kaydedilirken ikisi de engellenir, yoksa aynı sipariş iki kez kaydolabilir.
 
 ## Panelin bu modülü çağırdığı üç yer
@@ -32,12 +34,10 @@ Panelin hiçbir koleksiyonuna alan eklenmez. Özellik ilk kez açılana kadar bu
 2. `src/app/orders/new/page.tsx`: `<CallPrefill />`
 3. `src/app/settings/page.tsx`: `<AramaSettingsCard />` (“Telefon ve rehber” bölümü)
 
-Ayrıca `src/store/orderStore.ts` içindeki `hasPendingOrderSave` yalnız bu modül içindir.
-
 ## Bağı koparmak
 
 - **Geçici:** Ayarlar'dan kapat. Uçlar 404 döner, kart çıkmaz, sorgu atılmaz.
-- **Kalıcı:** Yukarıdaki üç satırı, import'larını ve `hasPendingOrderSave`i sil; `src/lib/arama`,
+- **Kalıcı:** Yukarıdaki üç satırı ve import'larını sil; `src/lib/arama`,
   `src/components/arama`, `src/app/api/arama`, `extensions/arama-yakalayici`
   klasörlerini ve `public/arama-yakalayici.apk` dosyasını sil. İstenirse üç koleksiyon da silinir. Siparişler etkilenmez.
 - **Ayrı ürün yapmak:** Android klasörünü olduğu gibi taşı. Yeni panel iki HTTP

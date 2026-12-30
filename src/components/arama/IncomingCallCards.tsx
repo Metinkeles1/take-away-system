@@ -7,7 +7,6 @@ import { ChevronDown, PhoneIncoming, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, formatPhone, phoneKey } from "@/lib/utils";
 import { getPusherClient } from "@/lib/pusher/client";
-import { getActiveCalls, markCallHandled } from "@/lib/arama/actions";
 import {
   ARAMA_CHANNEL,
   ARAMA_EVENT,
@@ -15,22 +14,18 @@ import {
   SETTINGS_EVENT,
   type IncomingCall,
 } from "@/lib/arama/types";
+import { getActiveCalls, markCallHandled } from "./api";
 import { CallerDetails, calledAgo } from "./CallerDetails";
-import { ParkedOrdersBar } from "./ParkedOrdersBar";
 import {
-  fillDraft,
+  attachToDraft,
   isFormSaving,
-  parkCurrent,
-  restoreParked,
-  saveForRescue,
-  setPendingWork,
-  startNewOrder,
+  openFor,
+  setPendingFill,
   toFill,
   useFormState,
   type FormState,
-  type ParkedOrder,
 } from "./fillOrder";
-import { createLocalList } from "./localList";
+import { createLocalList } from "@/lib/localList";
 
 const NEW_ORDER = "/orders/new";
 // Dışarıya açık sayfa: müşteri numarası burada görünmemeli.
@@ -59,20 +54,25 @@ function Cards({ pathname }: { pathname: string }) {
   // Kapatılan kart, sunucu cevabı gelmeden yapılan yenilemede geri çıkmasın.
   const closed = useRef(new Set<string>());
 
+  // İstekler paralel gider; geç gelen eski cevap yeni kartı silmesin.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
   const load = useCallback(() => {
-    const asked = queuedCalls.get();
-    void getActiveCalls(asked)
-      .then((r) => {
-        setEnabled(r.enabled);
-        setCalls(r.calls.filter((c) => !closed.current.has(c.id)));
-        setNow(Date.now());
-        // Başka ekrandan kapatılan arama sıradan da düşsün.
-        const gone = asked.filter((id) => !r.calls.some((c) => c.id === id));
-        if (r.enabled && gone.length > 0) {
-          queuedCalls.set(queuedCalls.get().filter((id) => !gone.includes(id)));
-        }
-      })
-      .catch(() => {});
+    const turn = ++asked.current;
+    const waiting = queuedCalls.get();
+    void getActiveCalls(waiting).then((r) => {
+      if (!r || turn < shown.current) return;
+      shown.current = turn;
+      setEnabled(r.enabled);
+      setCalls(r.calls.filter((c) => !closed.current.has(c.id)));
+      setNow(Date.now());
+      // Başka ekrandan kapatılan arama sıradan da düşsün.
+      const gone = waiting.filter((id) => !r.calls.some((c) => c.id === id));
+      if (r.enabled && gone.length > 0) {
+        queuedCalls.set(queuedCalls.get().filter((id) => !gone.includes(id)));
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -85,18 +85,18 @@ function Cards({ pathname }: { pathname: string }) {
     };
   }, [load]);
 
+  // Kart çıkınca yeni sipariş ekranı arkada hazırlanır, "Sipariş al" beklemez.
+  useEffect(() => {
+    if (enabled && pathname !== NEW_ORDER) router.prefetch(NEW_ORDER);
+  }, [enabled, pathname, calls.length, router]);
+
   // Özellik kapalıyken kanal dinlenmez, sorgu atılmaz.
   useEffect(() => {
     if (!enabled) return;
-    window.addEventListener("pagehide", saveForRescue);
-    const stopRescue = () => window.removeEventListener("pagehide", saveForRescue);
     const pusher = getPusherClient();
     if (!pusher) {
       const poll = setInterval(() => !document.hidden && load(), 10_000);
-      return () => {
-        clearInterval(poll);
-        stopRescue();
-      };
+      return () => clearInterval(poll);
     }
     const channel = pusher.subscribe(ARAMA_CHANNEL);
     channel.bind(ARAMA_EVENT, load);
@@ -105,7 +105,6 @@ function Cards({ pathname }: { pathname: string }) {
       channel.unbind(ARAMA_EVENT, load);
       pusher.connection.unbind("connected", load);
       pusher.unsubscribe(ARAMA_CHANNEL);
-      stopRescue();
     };
   }, [enabled, load]);
 
@@ -126,7 +125,7 @@ function Cards({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (!inForm || closed.current.has(inForm)) return;
     closed.current.add(inForm);
-    void markCallHandled(inForm).catch(() => {});
+    void markCallHandled(inForm);
   }, [inForm]);
 
   useEffect(() => {
@@ -138,17 +137,7 @@ function Cards({ pathname }: { pathname: string }) {
     closed.current.add(call.id);
     setCalls((list) => list.filter((c) => c.id !== call.id));
     queuedCalls.set(queuedCalls.get().filter((id) => id !== call.id));
-    void markCallHandled(call.id).catch(() => {});
-  };
-
-  /** Yeni sipariş ekranındaysa hemen, değilse ekran açılınca çalışır. */
-  const onNewOrder = (work: () => string) => {
-    if (pathname === NEW_ORDER) {
-      toast.success(work());
-    } else {
-      setPendingWork(work);
-      router.push(NEW_ORDER);
-    }
+    void markCallHandled(call.id);
   };
 
   /** Formdaki siparişe dokunmadan önce: kaydediliyorsa bekle. */
@@ -160,36 +149,25 @@ function Cards({ pathname }: { pathname: string }) {
     return true;
   };
 
-  const parkOrWarn = () => {
-    if (parkCurrent()) return true;
-    toast.error("Sipariş bekletilemedi, form olduğu gibi duruyor");
-    return false;
-  };
-
+  // Formdaki sipariş silinmez: openFor onu bekleyenlere alır.
   const takeOrder = (call: IncomingCall) => {
-    onNewOrder(() => startNewOrder(toFill(call)));
+    if (blockedBySave()) return;
+    if (pathname === NEW_ORDER) {
+      if (!openFor(toFill(call))) return;
+    } else {
+      setPendingFill(toFill(call));
+      router.push(NEW_ORDER);
+    }
     close(call);
-  };
-
-  const parkAndTake = (call: IncomingCall) => {
-    if (blockedBySave() || (!form.editing && !parkOrWarn())) return;
-    takeOrder(call);
   };
 
   const attach = (call: IncomingCall) => {
     if (blockedBySave()) return;
-    toast.success(fillDraft(toFill(call)));
-    close(call);
-  };
-
-  const resume = (order: ParkedOrder) => {
-    if (form.busy && (blockedBySave() || !parkOrWarn())) return;
-    onNewOrder(() => restoreParked(order));
+    if (attachToDraft(toFill(call))) close(call);
   };
 
   return (
     <>
-      <ParkedOrdersBar disabled={form.editing} onResume={resume} />
       {form.busy &&
         visible.map((call) => (
           <QueuedCall
@@ -197,7 +175,7 @@ function Cards({ pathname }: { pathname: string }) {
             call={call}
             now={now}
             form={form}
-            onPark={() => parkAndTake(call)}
+            onPark={() => takeOrder(call)}
             onAttach={() => attach(call)}
             onClose={() => close(call)}
           />

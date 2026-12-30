@@ -3,6 +3,15 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useOrderStore, selectTotal, selectTotalItems } from "@/store/orderStore";
+import {
+  isFormSaving,
+  guardForm,
+  leaveNewOrder,
+  openNewOrder,
+  parkCurrent,
+  recoverForms,
+} from "@/store/parkedOrders";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import ProductSelector from "./ProductSelector";
 import OrderSidePanel from "./OrderSidePanel";
@@ -41,16 +50,39 @@ export default function OrderEditor({ mode, initialOrder }: OrderEditorProps) {
 
   const isEdit = mode === "edit";
 
-  // Create: her mount sıfırlar. Edit: store'a siparişi yükler. İkisi de çıkarken
-  // temizler: yarım bırakılan sepetin adetleri sonraki ekranda görünmesin.
+  // Create: yarım kalan sipariş varsa onunla, yoksa boş açılır; çıkarken yarım
+  // sipariş bekleyenlere alınır (bkz. parkedOrders). Edit: store'a siparişi
+  // yükler, çıkarken temizler.
   // Layout effect: taslak ilk çizimden önce hazır olsun, ekran boş yanıp sönmesin.
   useLayoutEffect(() => {
     if (isEdit && initialOrder) {
       loadOrderForEdit(initialOrder);
-    } else {
-      resetDraft();
+      return () => resetDraft();
     }
-    return () => resetDraft();
+    let alive = true;
+    const open = () => {
+      if (!openNewOrder()) return;
+      toast.info("Yarım kalan siparişe dönüldü", {
+        id: "yarim-siparis",
+        duration: 8_000,
+        action: {
+          label: "Boş form aç",
+          onClick: () => {
+            if (!isFormSaving() && parkCurrent()) resetDraft();
+          },
+        },
+      });
+    };
+    open();
+    // Aniden kapanmış sayfadan kalan form varsa ve form hâlâ boşsa o gelsin.
+    void recoverForms().then(() => alive && open());
+    const stopGuard = guardForm();
+    return () => {
+      alive = false;
+      stopGuard();
+      toast.dismiss("yarim-siparis");
+      leaveNewOrder();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, isEdit ? initialOrder?.id : null]);
 

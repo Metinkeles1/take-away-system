@@ -4,7 +4,8 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
-import { useOrderStore } from "@/store/orderStore";
+import { DetachedSaveError, orderSave, useOrderStore } from "@/store/orderStore";
+import { leaveNewOrder, parkUnsaved } from "@/store/parkedOrders";
 import { printOrderAtKasa, sendOrderToStations } from "@/actions/printStations";
 import type { DebtPrintMode } from "@/types";
 
@@ -18,6 +19,8 @@ interface UseOrderSubmitResult {
   /** Düzenlemeyi iptal et — draft'ı sıfırla, geri dön. */
   onCancel: () => void;
 }
+
+const onNewOrderPage = () => window.location.pathname === "/orders/new";
 
 // Sipariş tamamla/güncelle/iptal akışlarının tek noktası. UI'dan ayrı,
 // rota değişimi + toast + print orkestrasyonu burada toplanır.
@@ -46,6 +49,18 @@ export function useOrderSubmit(): UseOrderSubmitResult {
         console.warn("[useOrderSubmit] onComplete edit modunda çağrıldı");
         return;
       }
+      // Kayıt sürerken ekrandan çıkıp dönen kullanıcı düğmeyi yine açık görür.
+      if (orderSave.isSending()) {
+        toast.info("Siparişin kaydı sürüyor, birkaç saniye bekleyin");
+        return;
+      }
+      const alreadySaved = orderSave.savedId();
+      if (alreadySaved) {
+        toast.info("Bu sipariş zaten kaydedildi");
+        resetDraft();
+        router.push(`/orders/${alreadySaved}`);
+        return;
+      }
       setIsSubmitting(true);
       if (!draftPaymentMethod) {
         setPayment({ method: "cash" });
@@ -71,6 +86,13 @@ export function useOrderSubmit(): UseOrderSubmitResult {
             const r = await printOrderAtKasa(order.id, debtMode).catch(() => ({ ok: false, error: undefined }));
             if (r.ok) toast.success("Fiş kasaya gönderildi");
             else toast.error(r.error ?? "Fiş kasaya gönderilemedi");
+          } else if (!receiptRef.current) {
+            // Kayıt sürerken ekrandan çıkıldı: basılacak fiş artık ekranda yok.
+            toast.warning("Fiş basılmadı", {
+              description: `#${order.orderNumber} kaydedildi ama ekrandan çıkıldığı için fişi basılamadı.`,
+              duration: 20_000,
+              action: { label: "Siparişi aç", onClick: () => router.push(`/orders/${order.id}`) },
+            });
           } else {
             // Print bitsin (veya iptal edilsin), receiptRef unmount olmadan önce
             try {
@@ -80,9 +102,23 @@ export function useOrderSubmit(): UseOrderSubmitResult {
             }
           }
         }
+        // Bu arada form başka siparişe geçtiyse ona, kullanıcı başka sayfaya
+        // geçtiyse sayfasına dokunma.
+        if (orderSave.savedId() !== order.id) return;
         resetDraft();
-        router.push(`/orders/${order.id}`);
+        if (onNewOrderPage()) router.push(`/orders/${order.id}`);
       } catch (e) {
+        const detached = e instanceof DetachedSaveError;
+        if (detached || !onNewOrderPage()) {
+          if (detached) parkUnsaved(e.draft, e.save);
+          else leaveNewOrder();
+          toast.error("Sipariş kaydedilemedi", {
+            description: "Üstteki Bekleyen siparişlerde duruyor. Dönüp tekrar tamamlayın, iki kez kaydolmaz.",
+            duration: 20_000,
+          });
+          setIsSubmitting(false);
+          return;
+        }
         toast.error("Sipariş kaydedilemedi", {
           description: `${e instanceof Error ? e.message : "Beklenmeyen hata"}. Girdiğiniz bilgiler duruyor; tekrar deneyin, sipariş iki kez kaydolmaz.`,
           duration: 10_000,
