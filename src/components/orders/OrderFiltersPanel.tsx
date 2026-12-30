@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { type Order, type OrderStatus, type PaymentMethod } from "@/types";
 import { type OrdersPeriod } from "@/actions/orders";
 import { ORDER_STATUS_CONFIG } from "@/lib/orderStatus";
+import { ACCOUNT_DOT_CLASS, accountColor } from "@/lib/integrations/trendyol/accountColors";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export type OrderFilter = "all" | OrderStatus;
@@ -15,6 +16,15 @@ export type ChannelFilter = "all" | "own" | "trendyol" | "yemeksepeti" | "migros
 export type PaymentFilter = "all" | PaymentMethod | "open" | "door";
 // Kurye filtresi: "all" | "none" (kurye atanmamış) | kurye anahtarı (courierKey).
 export type CourierFilter = string;
+
+// Trendyol işletme filtresi: "all" | satıcı ID. Yalnız 2+ işletme varken görünür.
+export type AccountFilter = string;
+export interface AccountOption {
+  key: string;
+  label: string;
+  color: string;
+  count: number;
+}
 
 // Kurye adı karşılaştırma anahtarı — büyük/küçük harf ve boşluk farkı yok sayılır.
 export const courierKey = (name: string) => `c:${name.trim().toLocaleLowerCase("tr")}`;
@@ -234,6 +244,8 @@ interface OrderFiltersProps {
   dateRange: OrderDateRange | null;
   onDateRangeChange: (r: OrderDateRange | null) => void;
   channel: ChannelFilter;
+  account: AccountFilter;
+  accountOptions: AccountOption[];
   status: OrderFilter;
   payment: PaymentFilter;
   courier: CourierFilter;
@@ -244,6 +256,7 @@ interface OrderFiltersProps {
   resultCount: number;
   onPeriodChange: (p: OrdersPeriod) => void;
   onChannelChange: (c: ChannelFilter) => void;
+  onAccountChange: (a: AccountFilter) => void;
   onStatusChange: (s: OrderFilter) => void;
   onPaymentChange: (p: PaymentFilter) => void;
   onCourierChange: (c: CourierFilter) => void;
@@ -256,13 +269,15 @@ export function countActiveFilters(
   p: PaymentFilter,
   d: OrderDateRange | null,
   k: CourierFilter = "all",
+  a: AccountFilter = "all",
 ) {
   return (
     (c !== "all" ? 1 : 0) +
     (s !== "all" ? 1 : 0) +
     (p !== "all" ? 1 : 0) +
     (d ? 1 : 0) +
-    (k !== "all" ? 1 : 0)
+    (k !== "all" ? 1 : 0) +
+    (a !== "all" ? 1 : 0)
   );
 }
 
@@ -275,6 +290,8 @@ function OrderFiltersImpl({
   dateRange,
   onDateRangeChange,
   channel,
+  account,
+  accountOptions,
   status,
   payment,
   courier,
@@ -285,12 +302,13 @@ function OrderFiltersImpl({
   resultCount,
   onPeriodChange,
   onChannelChange,
+  onAccountChange,
   onStatusChange,
   onPaymentChange,
   onCourierChange,
   onReset,
 }: OrderFiltersProps) {
-  const activeCount = countActiveFilters(channel, status, payment, dateRange, courier);
+  const activeCount = countActiveFilters(channel, status, payment, dateRange, courier, account);
   const courierTotal = courierOptions.reduce((n, c) => n + c.count, 0) + noCourierCount;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const today = startOfDay(new Date());
@@ -406,6 +424,29 @@ function OrderFiltersImpl({
               <Label>Kanal</Label>
               <Segmented options={CHANNEL_TABS} value={channel} onChange={onChannelChange} />
             </div>
+            {accountOptions.length > 1 && (channel === "all" || channel === "trendyol") && (
+              <div>
+                <Label>Trendyol işletmesi</Label>
+                <div className="grid grid-cols-2 gap-0.5">
+                  <OptionRow
+                    active={account === "all"}
+                    label="Tümü"
+                    count={accountOptions.reduce((n, a) => n + a.count, 0)}
+                    onClick={() => onAccountChange("all")}
+                  />
+                  {accountOptions.map((a) => (
+                    <OptionRow
+                      key={a.key}
+                      active={account === a.key}
+                      label={a.label}
+                      count={a.count}
+                      dot={ACCOUNT_DOT_CLASS[accountColor(a.color)]}
+                      onClick={() => onAccountChange(a.key)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
@@ -491,11 +532,14 @@ interface OrderActiveFiltersProps {
   dateRange: OrderDateRange | null;
   onDateRangeChange: (r: OrderDateRange | null) => void;
   channel: ChannelFilter;
+  account: AccountFilter;
+  accountOptions: AccountOption[];
   status: OrderFilter;
   payment: PaymentFilter;
   courier: CourierFilter;
   courierLabel?: string;
   onChannelChange: (c: ChannelFilter) => void;
+  onAccountChange: (a: AccountFilter) => void;
   onStatusChange: (s: OrderFilter) => void;
   onPaymentChange: (p: PaymentFilter) => void;
   onCourierChange: (c: CourierFilter) => void;
@@ -508,11 +552,14 @@ function OrderActiveFiltersImpl({
   dateRange,
   onDateRangeChange,
   channel,
+  account,
+  accountOptions,
   status,
   payment,
   courier,
   courierLabel,
   onChannelChange,
+  onAccountChange,
   onStatusChange,
   onPaymentChange,
   onCourierChange,
@@ -532,6 +579,13 @@ function OrderActiveFiltersImpl({
       group: "Kanal",
       label: CHANNEL_TABS.find((t) => t.key === channel)!.label,
       clear: () => onChannelChange("all"),
+    });
+  if (account !== "all")
+    active.push({
+      key: "account",
+      group: "İşletme",
+      label: accountOptions.find((a) => a.key === account)?.label ?? account,
+      clear: () => onAccountChange("all"),
     });
   if (status !== "all")
     active.push({

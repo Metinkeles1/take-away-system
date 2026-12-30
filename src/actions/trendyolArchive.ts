@@ -553,6 +553,7 @@ export async function getTrendyolOrdersForList(period: TrendyolListPeriod = "wee
 
     const label = await trendyolAccountLabeler();
     return docs.map((d): Order => {
+      const account = label(d.supplierId);
       const created = d.packageCreationDate ? new Date(d.packageCreationDate) : new Date(0);
       const brand = (d.mealCardBrand ?? "").toLowerCase().split(" ")[0];
       const method = (["cash", "card", "online", "meal_card"] as const).find((m) => m === d.paymentKey) ?? "online";
@@ -564,7 +565,7 @@ export async function getTrendyolOrdersForList(period: TrendyolListPeriod = "wee
           .join(" — ");
       return {
         id: `tyarch-${d.orderNumber}`,
-        ...(label(d.supplierId) ? { trendyolAccount: label(d.supplierId) } : {}),
+        ...(account ? { trendyolAccount: { id: String(d.supplierId), ...account } } : {}),
         orderNumber: Number(d.orderNumber) || 0,
         items: (d.lines ?? []).map((l, i) => ({
           product: {

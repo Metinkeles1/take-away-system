@@ -216,6 +216,7 @@ export interface OrderDiscount extends DiscountInput {
 
 // ─── Sipariş ─────────────────────────────────────────────────────────────────
 export interface TrendyolAccountLabel {
+  id?: string; // satıcı ID — sipariş listesindeki işletme filtresi bununla eşler
   name: string;
   color: string;
 }

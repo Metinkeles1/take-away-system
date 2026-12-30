@@ -19,6 +19,8 @@ import {
   dateRangeBounds,
   periodCovers,
   periodForDate,
+  type AccountFilter,
+  type AccountOption,
   type ChannelFilter,
   type CourierFilter,
   type OrderDateRange,
@@ -28,6 +30,7 @@ import {
 import { OrdersList } from "@/components/orders/OrdersList";
 import { useOrdersSync } from "@/hooks/useOrdersSync";
 import { getTrendyolOrdersForList } from "@/actions/trendyolArchive";
+import { getTrendyolAccountOptions } from "@/actions/trendyolAccounts";
 import { getYemeksepetiOrdersForList } from "@/actions/yemeksepetiCourier";
 import { getMigrosOrdersForList } from "@/actions/migrosCourier";
 import { TrendyolOrderSheet } from "@/components/dashboard/komuta/TrendyolOrderSheet";
@@ -70,6 +73,19 @@ export default function OrdersPage() {
     isLoading,
   } = useOrderStore();
   const [channel, setChannel] = useState<ChannelFilter>("all");
+  // Trendyol işletmesi (2+ hesap varken). Liste hesaplardan gelir; böylece o
+  // dönemde hiç siparişi olmayan işletme de seçeneklerde görünür.
+  const [account, setAccount] = useState<AccountFilter>("all");
+  const [accounts, setAccounts] = useState<{ supplierId: string; name: string; color: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    getTrendyolAccountOptions()
+      .then((list) => alive && setAccounts(list))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   // Takvimden seçilen gün/aralık. Seçiliyken hazır dönem yerine geçer; veri
   // bu aralığı kapsayan dönemle yüklenir, süzme burada yapılır.
   const [dateRange, setDateRange] = useState<OrderDateRange | null>(null);
@@ -112,7 +128,8 @@ export default function OrdersPage() {
   const orders = useMemo(() => {
     let list: Order[];
     if (channel === "own") list = ownOrders;
-    else if (channel === "trendyol") list = tyOrders;
+    else if (channel === "trendyol")
+      list = account === "all" ? tyOrders : tyOrders.filter((o) => o.trendyolAccount?.id === account);
     else if (channel === "yemeksepeti") list = ysOrders;
     else if (channel === "migros") list = mgOrders;
     else if (marketOrders.length === 0) list = ownOrders;
@@ -126,7 +143,25 @@ export default function OrdersPage() {
       const t = new Date(o.createdAt).getTime();
       return t >= start && t < end;
     });
-  }, [channel, ownOrders, tyOrders, ysOrders, mgOrders, marketOrders, dateRange]);
+  }, [channel, account, ownOrders, tyOrders, ysOrders, mgOrders, marketOrders, dateRange]);
+
+  // İşletme seçenekleri + seçili tarih aralığındaki sipariş sayıları.
+  const accountOptions = useMemo<AccountOption[]>(() => {
+    if (accounts.length < 2) return [];
+    const [start, end] = dateRange ? dateRangeBounds(dateRange) : [-Infinity, Infinity];
+    const n = new Map<string, number>();
+    for (const o of tyOrders) {
+      const id = o.trendyolAccount?.id;
+      const t = new Date(o.createdAt).getTime();
+      if (id && t >= start && t < end) n.set(id, (n.get(id) ?? 0) + 1);
+    }
+    return accounts.map((a) => ({
+      key: a.supplierId,
+      label: a.name,
+      color: a.color,
+      count: n.get(a.supplierId) ?? 0,
+    }));
+  }, [accounts, tyOrders, dateRange]);
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [payFilter, setPayFilter] = useState<PaymentFilter>("all");
   const [courierFilter, setCourierFilter] = useState<CourierFilter>("all");
@@ -228,7 +263,18 @@ export default function OrdersPage() {
     },
     [loadOrders, ordersPeriod],
   );
+  // İşletme yalnız Trendyol'da anlamlı: başka kanala geçince sıfırlanır,
+  // işletme seçilince kanal Trendyol'a geçer.
+  const handleChannelChange = useCallback((c: ChannelFilter) => {
+    setChannel(c);
+    if (c !== "trendyol") setAccount("all");
+  }, []);
+  const handleAccountChange = useCallback((a: AccountFilter) => {
+    setAccount(a);
+    if (a !== "all") setChannel("trendyol");
+  }, []);
   const handleResetFilter = useCallback(() => {
+    setAccount("all");
     setDateRange(null);
     setChannel("all");
     setFilter("all");
@@ -297,6 +343,8 @@ export default function OrdersPage() {
           dateRange={dateRange}
           onDateRangeChange={handleDateRangeChange}
           channel={channel}
+          account={account}
+          accountOptions={accountOptions}
           status={filter}
           payment={payFilter}
           courier={courierFilter}
@@ -306,7 +354,8 @@ export default function OrdersPage() {
           paymentCounts={payCounts}
           resultCount={filteredOrders.length}
           onPeriodChange={handlePeriodChange}
-          onChannelChange={setChannel}
+          onChannelChange={handleChannelChange}
+          onAccountChange={handleAccountChange}
           onStatusChange={setFilter}
           onPaymentChange={setPayFilter}
           onCourierChange={setCourierFilter}
@@ -332,11 +381,14 @@ export default function OrdersPage() {
         dateRange={dateRange}
         onDateRangeChange={handleDateRangeChange}
         channel={channel}
+        account={account}
+        accountOptions={accountOptions}
         status={filter}
         payment={payFilter}
         courier={courierFilter}
         courierLabel={courierLabel}
-        onChannelChange={setChannel}
+        onChannelChange={handleChannelChange}
+        onAccountChange={handleAccountChange}
         onStatusChange={setFilter}
         onPaymentChange={setPayFilter}
         onCourierChange={setCourierFilter}
@@ -348,7 +400,7 @@ export default function OrdersPage() {
           isLoading={isLoading || bootstrapping}
           orders={filteredOrders}
           filter={filter}
-          hasSearch={Boolean(search.trim()) || payFilter !== "all" || courierFilter !== "all"}
+          hasSearch={Boolean(search.trim()) || payFilter !== "all" || courierFilter !== "all" || account !== "all"}
           onResetFilter={handleResetFilter}
           onStatusChange={handleStatusChange}
           onOpenTrendyol={setTyOpen}
