@@ -15,7 +15,7 @@ export default function PanelPage() {
   // Dönen söz, kuryedeki paranın güncel hâli ekrana gelince biter.
   const changed = () => {
     void loadSummary();
-    return loadBoard();
+    return loadBoard().then(() => undefined);
   };
 
   const syncTrendyol = async () => {

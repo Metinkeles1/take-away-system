@@ -1,40 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { PrinterX, RotateCw, X } from "lucide-react";
 import { toast } from "sonner";
-import { subscribeOrders } from "@/lib/pusher/client";
-import { dismissPrintAlert, getPrintAlerts, retryPrintAlert, type PrintAlert } from "@/actions/printAlerts";
+import { dismissPrintAlert, retryPrintAlert, type PrintAlert } from "@/actions/printAlerts";
 
 // Kasa programının basamadığı / hiç almadığı fişler için her sayfanın üstünde
 // kırmızı uyarı. Anlık: kasa programı "basamadım" deyince Pusher'la gelir;
-// bilgisayar hiç cevap vermiyorsa dakikalık yoklama yakalar.
-const REFRESH_MS = 60_000;
+// bilgisayar hiç cevap vermiyorsa dakikalık yoklama yakalar (veri AlertBars'tan gelir).
 
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 
-export default function PrintAlertBar() {
-  const [alerts, setAlerts] = useState<PrintAlert[]>([]);
+export default function PrintAlertBar({ alerts, reload }: { alerts: PrintAlert[]; reload: () => unknown }) {
   const [busy, setBusy] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    void getPrintAlerts().then(setAlerts).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    load();
-    const poll = setInterval(() => {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-    window.addEventListener("focus", load);
-    const unsubscribe = subscribeOrders(load);
-    return () => {
-      clearInterval(poll);
-      window.removeEventListener("focus", load);
-      unsubscribe();
-    };
-  }, [load]);
 
   if (alerts.length === 0) return null;
 
@@ -46,7 +25,7 @@ export default function PrintAlertBar() {
       if (r.ok) toast.success("Fiş yeniden gönderildi");
       else toast.error("Fiş yeniden gönderilemedi");
     }
-    load();
+    void reload();
   };
 
   return (

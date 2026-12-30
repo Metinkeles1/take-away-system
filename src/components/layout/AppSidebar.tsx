@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { getActiveOrdersCount, getOpenAccountsCount } from "@/actions/orders";
-import { subscribeOrders } from "@/lib/pusher/client";
+import { useEffect, useState } from "react";
+import { getNavCounts } from "@/actions/orders";
+import { startLiveRefresh } from "@/lib/pusher/liveRefresh";
 import {
   Home,
   ShoppingBag,
@@ -151,42 +151,23 @@ type Props = {
   onNavigate?: () => void;
 };
 
-function useLiveCount(fetcher: () => Promise<number>) {
-  const [count, setCount] = useState(0);
-  const mountedRef = useRef(true);
-  const fetcherRef = useRef(fetcher);
+// Rozetler sipariş eklenince/teslim edilince anında güncellenir (Pusher);
+// sekmeye dönünce yenileme yedektir.
+function useNavCounts() {
+  const [counts, setCounts] = useState({ active: 0, openAccounts: 0 });
 
   useEffect(() => {
-    fetcherRef.current = fetcher;
-  }, [fetcher]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-
-    const tick = async () => {
-      try {
-        const c = await fetcherRef.current();
-        if (mountedRef.current) setCount(c);
-      } catch {
-        // sessizce geç
-      }
-    };
-
-    tick(); // ilk değer
-    const onFocus = () => void tick();
-    window.addEventListener("focus", onFocus);
-    // Gerçek zamanlı: sipariş eklenince/teslim edilince rozet anında güncellensin.
-    // Pusher asıl mekanizma; focus yenilemesi yedek.
-    const unsubscribe = subscribeOrders(() => void tick());
-
+    let alive = true;
+    const stop = startLiveRefresh({
+      run: () => getNavCounts().then((c) => void (alive && setCounts(c))),
+    });
     return () => {
-      mountedRef.current = false;
-      window.removeEventListener("focus", onFocus);
-      unsubscribe();
+      alive = false;
+      stop();
     };
   }, []);
 
-  return count;
+  return counts;
 }
 
 function LeafLink({
@@ -375,8 +356,7 @@ export default function AppSidebar({ variant = "desktop", onNavigate }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const isCollapsible = variant === "desktop";
   const showCollapsed = isCollapsible && collapsed;
-  const activeOrdersCount = useLiveCount(getActiveOrdersCount);
-  const openAccountsCount = useLiveCount(getOpenAccountsCount);
+  const { active: activeOrdersCount, openAccounts: openAccountsCount } = useNavCounts();
 
   // Grup expand override'ları. undefined = otomatik (route aktifse açık).
   // Kullanıcı bir grubu elle açar/kapatırsa override sabitlenir; tekrar

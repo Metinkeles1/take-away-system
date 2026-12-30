@@ -3,15 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PanelSummary } from "@/actions/panel";
 import type { CourierCashState } from "@/actions/courierCash";
-import { subscribeOrders } from "@/lib/pusher/client";
+import { startLiveRefresh } from "@/lib/pusher/liveRefresh";
 import type { Order } from "@/types";
 
 // Panelin veri kaynağı: canlı liste (siparişler + kuryedeki para) ve özet
 // (adetler, saatlik, teslim hızı). İkisi de Pusher olayında tazelenir; olay
-// kaçarsa diye liste 30 sn'de, özet 60 sn'de bir yeniden çekilir. Okumaların
-// hepsi GET: server action'lar sırayla çalıştığından birbirini bekletiyordu.
-const BOARD_MS = 30_000;
-const SUMMARY_MS = 60_000;
+// kaçarsa diye liste 2 dk'da, özet 5 dk'da bir yeniden çekilir (Pusher kopuksa
+// 30 / 60 sn). Sekme gizliyken yalnız liste sürer: yeni sipariş sesi ona bağlı.
+// Okumaların hepsi GET: server action'lar sırayla çalıştığından birbirini
+// bekletiyordu.
+const BOARD_MS = 2 * 60_000;
+const BOARD_FALLBACK_MS = 30_000;
+const SUMMARY_MS = 5 * 60_000;
+const SUMMARY_FALLBACK_MS = 60_000;
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
@@ -48,23 +52,26 @@ export function usePanelData() {
     const seq = ++cashSeq.current.sent;
     const [board, cashState] = await Promise.allSettled([
       getJson<PanelBoard>("/api/courier/board"),
-      getJson<CourierCashState>("/api/courier/cash"),
+      // Gizli sekmede para okunmaz; görünür olunca hemen tazelenir.
+      document.hidden ? Promise.reject() : getJson<CourierCashState>("/api/courier/cash"),
     ]);
     if (board.status === "fulfilled") setBoard(board.value);
     if (cashState.status === "fulfilled") showCash(seq, cashState.value);
     setLive(board.status === "fulfilled"); // gelmezse son veri ekranda kalır
+    return board.status === "fulfilled";
   }, [showCash]);
 
   const loadSummary = useCallback(async () => {
-    if (summaryBusy.current) return;
+    if (summaryBusy.current) return true;
     summaryBusy.current = true;
     const seq = ++cashSeq.current.sent;
     try {
       const s = await getJson<PanelSummary>("/api/panel/summary");
       setSummary(s);
       showCash(seq, s.cash);
+      return true;
     } catch {
-      // özet gelmezse kartlar eski değerde kalır
+      return false; // özet gelmezse kartlar eski değerde kalır
     } finally {
       summaryBusy.current = false;
     }
@@ -75,21 +82,20 @@ export function usePanelData() {
   }, [loadBoard, loadSummary]);
 
   useEffect(() => {
-    void loadBoard();
-    void loadSummary();
-    const unsubscribe = subscribeOrders(() => {
-      void loadBoard();
-      void loadSummary();
+    const stopBoard = startLiveRefresh({
+      run: loadBoard,
+      liveMs: BOARD_MS,
+      fallbackMs: BOARD_FALLBACK_MS,
+      whenHidden: "run",
     });
-    const b = setInterval(() => void loadBoard(), BOARD_MS);
-    const s = setInterval(() => void loadSummary(), SUMMARY_MS);
-    const onFocus = () => void loadBoard();
-    window.addEventListener("focus", onFocus);
+    const stopSummary = startLiveRefresh({
+      run: loadSummary,
+      liveMs: SUMMARY_MS,
+      fallbackMs: SUMMARY_FALLBACK_MS,
+    });
     return () => {
-      unsubscribe();
-      clearInterval(b);
-      clearInterval(s);
-      window.removeEventListener("focus", onFocus);
+      stopBoard();
+      stopSummary();
     };
   }, [loadBoard, loadSummary]);
 

@@ -1,14 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Unplug, X } from "lucide-react";
 
-import { getYemeksepetiAlert } from "@/actions/yemeksepeti";
 import type { YsAlert } from "@/lib/yemeksepeti/heartbeat";
 
 // Kasadaki Yemeksepeti eklentisi susunca her sayfanın üstünde kırmızı uyarı.
 // "Kapat" 3 saat susturur (dükkan kapalıyken rahatsız etmesin).
-const REFRESH_MS = 60_000;
 const MUTE_MS = 3 * 60 * 60_000;
 const MUTE_KEY = "ysAlertMutedUntil";
 
@@ -20,28 +18,11 @@ const muted = () => {
   }
 };
 
-export default function YemeksepetiAlertBar() {
-  const [alert, setAlert] = useState<YsAlert | null>(null);
+export default function YemeksepetiAlertBar({ alert }: { alert: YsAlert | null }) {
+  const [closed, setClosed] = useState<YsAlert | null>(null); // hafıza kapalıysa da kapansın
 
-  const load = useCallback(() => {
-    void getYemeksepetiAlert()
-      .then((a) => setAlert(muted() ? null : a))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    load();
-    const poll = setInterval(() => {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-    window.addEventListener("focus", load);
-    return () => {
-      clearInterval(poll);
-      window.removeEventListener("focus", load);
-    };
-  }, [load]);
-
-  if (!alert) return null;
+  // alert yalnız tarayıcıda dolar → localStorage okuması sunucuda çalışmaz.
+  if (!alert || alert === closed || muted()) return null;
 
   const since = new Date(alert.since).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 
@@ -64,7 +45,7 @@ export default function YemeksepetiAlertBar() {
           } catch {
             /* yoksay */
           }
-          setAlert(null);
+          setClosed(alert);
         }}
         aria-label="Uyarıyı kapat"
         title="3 saat gösterme"

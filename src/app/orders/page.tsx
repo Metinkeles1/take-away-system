@@ -29,10 +29,9 @@ import {
 } from "@/components/orders/OrderFiltersPanel";
 import { OrdersList } from "@/components/orders/OrdersList";
 import { useOrdersSync } from "@/hooks/useOrdersSync";
-import { getTrendyolOrdersForList } from "@/actions/trendyolArchive";
+import { getMarketOrdersForList } from "@/actions/marketOrders";
+import { startLiveRefresh } from "@/lib/pusher/liveRefresh";
 import { getTrendyolAccountOptions } from "@/actions/trendyolAccounts";
-import { getYemeksepetiOrdersForList } from "@/actions/yemeksepetiCourier";
-import { getMigrosOrdersForList } from "@/actions/migrosCourier";
 import { TrendyolOrderSheet } from "@/components/dashboard/komuta/TrendyolOrderSheet";
 import { YemeksepetiOrderSheet } from "@/components/dashboard/komuta/YemeksepetiOrderSheet";
 
@@ -99,20 +98,20 @@ export default function OrdersPage() {
   );
   useEffect(() => {
     let alive = true;
-    // Trendyol arşivi + Yemeksepeti kayıtları (eklentinin yazdığı) birlikte.
-    const load = () =>
-      Promise.all([
-        getTrendyolOrdersForList(ordersPeriod).catch(() => [] as Order[]),
-        getYemeksepetiOrdersForList(ordersPeriod).catch(() => [] as Order[]),
-        getMigrosOrdersForList(ordersPeriod).catch(() => [] as Order[]),
-      ]).then(([ty, ys, mg]) => {
-        if (alive) setTyFetched({ period: ordersPeriod, orders: [...ty, ...ys, ...mg] });
-      });
-    load();
-    const t = setInterval(load, TY_REFRESH_MS);
+    // Trendyol arşivi + Yemeksepeti kayıtları (eklentinin yazdığı) + Migros.
+    // Arşivdeki her değişiklik Pusher'la duyurulmaz → olay beklenmez, dakikada
+    // bir okunur; sekme gizliyken durur.
+    const stop = startLiveRefresh({
+      run: () =>
+        getMarketOrdersForList(ordersPeriod).then((list) => {
+          if (alive) setTyFetched({ period: ordersPeriod, orders: list });
+        }),
+      liveMs: TY_REFRESH_MS,
+      onEvents: false,
+    });
     return () => {
       alive = false;
-      clearInterval(t);
+      stop();
     };
   }, [ordersPeriod]);
   // Pazaryeri siparişleri (Trendyol + Yemeksepeti), salt okunur.

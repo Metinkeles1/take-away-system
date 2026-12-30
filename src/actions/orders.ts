@@ -590,6 +590,12 @@ export async function getOpenAccountsCount(): Promise<number> {
   }
 }
 
+// Kenar menüdeki iki rozet tek istekte.
+export async function getNavCounts(): Promise<{ active: number; openAccounts: number }> {
+  const [active, openAccounts] = await Promise.all([getActiveOrdersCount(), getOpenAccountsCount()]);
+  return { active, openAccounts };
+}
+
 // Açık hesaba tahsilat işle. Kısmi olabilir: `amount` verilmezse kalanın tamamı
 // tahsil edilir (eski "tümünü tahsil et" davranışı). Her tahsilat payments[]'a
 // eklenir; toplam (paidAmount) sipariş tutarına ulaşınca paymentStatus "paid" olur,

@@ -18,6 +18,11 @@ export function getPusherClient(): PusherClient | null {
   return client;
 }
 
+// Anlık bildirim şu an çalışıyor mu? Ekranlar buna göre seyrek/sık yoklar.
+export function isOrdersLive(): boolean {
+  return getPusherClient()?.connection.state === "connected";
+}
+
 // Siparişlerdeki değişikliği dinle. Dönüş fonksiyonu cleanup içindir.
 // Bağlantı tekil olduğu için sadece kanal aboneliğini bırakır, soketi kapatmaz.
 export function subscribeOrders(onChange: () => void): () => void {

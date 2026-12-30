@@ -4,8 +4,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import AppSidebar from "./AppSidebar";
-import PrintAlertBar from "./PrintAlertBar";
-import YemeksepetiAlertBar from "./YemeksepetiAlertBar";
+import AlertBars from "./AlertBars";
 import { ParkedOrdersBar } from "@/components/orders/ParkedOrdersBar";
 import IncomingCallCards from "@/components/arama/IncomingCallCards";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -61,8 +60,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </span>
         </header>
 
-        <YemeksepetiAlertBar />
-        <PrintAlertBar />
+        <AlertBars />
         <ParkedOrdersBar />
         <IncomingCallCards />
 
